@@ -12,12 +12,27 @@ const client = new DynamoDBClient({
 
 const docClient = DynamoDBDocumentClient.from(client);
 
+// Client-input problems (bad body shape, invalid allocation data) are signaled
+// with this class so the handler can answer them with HTTP 400 instead of 500,
+// while unexpected AWS/internal failures remain HTTP 500.
+class ValidationError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "ValidationError";
+    }
+}
+
 export const handler = async (event) => {
     try {
         // 1. Read the proposed allocation plan
-        const body = JSON.parse(event.body || "{}");
+        let body;
+        try {
+            body = JSON.parse(event.body || "{}");
+        } catch {
+            throw new ValidationError("Invalid JSON request body");
+        }
 
-        const allocations = body.allocations;
+        const allocations = body?.allocations;
 
         if (!Array.isArray(allocations) || allocations.length === 0) {
             return {
@@ -50,7 +65,7 @@ export const handler = async (event) => {
                 allocation.allocated > allocation.requested ||
                 !Array.isArray(allocation.assignedCenters)
             ) {
-                throw new Error("Invalid allocation data");
+                throw new ValidationError("Invalid allocation data");
             }
 
             // Skip requests receiving no resources
@@ -58,7 +73,7 @@ export const handler = async (event) => {
 
             // Prevent duplicate requests in one transaction
             if (processedRequests.has(allocation.requestId)) {
-                throw new Error("Duplicate request in allocation plan");
+                throw new ValidationError("Duplicate request in allocation plan");
             }
 
             processedRequests.add(allocation.requestId);
@@ -76,7 +91,7 @@ export const handler = async (event) => {
                     quantity <= 0 ||
                     centersUsed.has(centerId)
                 ) {
-                    throw new Error("Invalid center assignment");
+                    throw new ValidationError("Invalid center assignment");
                 }
 
                 centersUsed.add(centerId);
@@ -110,7 +125,7 @@ export const handler = async (event) => {
             }
 
             if (assignedTotal !== allocation.allocated) {
-                throw new Error("Allocated quantity does not match center assignments");
+                throw new ValidationError("Allocated quantity does not match center assignments");
             }
 
             const newStatus =
@@ -213,7 +228,7 @@ export const handler = async (event) => {
 
         // DynamoDB transactions support at most 100 operations
         if (transactItems.length > 100) {
-            throw new Error("Transaction exceeds DynamoDB operation limit");
+            throw new ValidationError("Transaction exceeds DynamoDB operation limit");
         }
 
         // 6. Commit everything atomically
@@ -240,21 +255,27 @@ export const handler = async (event) => {
     } catch (error) {
         console.error("Reservation failed:", error);
 
+        const clientError =
+            error instanceof ValidationError || error instanceof SyntaxError;
+
         const conflict =
             error.name === "TransactionCanceledException" ||
             error.name === "ConditionalCheckFailedException";
 
+        const statusCode = clientError ? 400 : conflict ? 409 : 500;
+
         return {
-            statusCode: conflict ? 409 : 500,
+            statusCode,
             headers: {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
                 success: false,
-                message: conflict
-                    ? "Reservation conflict. Stock or request status may have changed. Generate a fresh allocation plan."
-                    : "Unable to reserve resources",
-                error: error.message
+                message: clientError
+                    ? error.message
+                    : conflict
+                        ? "Reservation conflict. Stock or request status may have changed. Generate a fresh allocation plan."
+                        : "Unable to reserve resources"
             })
         };
     }
