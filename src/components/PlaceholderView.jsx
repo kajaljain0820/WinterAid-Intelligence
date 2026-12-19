@@ -4,10 +4,6 @@ import { NAV_ITEMS } from '../data/dashboardData';
 // Simple stand-in screens for sections whose workflows are not built yet.
 
 const COPY = {
-  fairshare: {
-    title: 'FairShare Allocation',
-    text: 'Run proportional allocation runs that distribute available stock across approved requests.',
-  },
   inventory: {
     title: 'Inventory Centers',
     text: 'Manage center profiles, stock levels, and reservation capacity.',

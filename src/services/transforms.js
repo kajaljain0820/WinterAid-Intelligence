@@ -110,6 +110,69 @@ export function normalizeInventory(payload) {
   );
 }
 
+// POST /allocate payload -> rows shaped for AllocationPlanTable:
+// { requestId, shelterId, resourceType, priorityScore, requested, allocated,
+//   unfulfilled, status, assignedCenters }.
+// assignedCenters elements ({ centerId, quantity }) are passed through as
+// returned by the backend.
+export function normalizeAllocations(payload) {
+  const rows = Array.isArray(payload?.allocations) ? payload.allocations : [];
+  return rows.map((row) => ({
+    requestId: row.requestId,
+    shelterId: row.shelterId,
+    resourceType: resourceLabel(row.itemType),
+    priorityScore: row.priorityScore ?? 0,
+    requested: row.requested ?? 0,
+    allocated: row.allocated ?? 0,
+    unfulfilled: row.unfulfilled ?? 0,
+    status: titleCase(row.status ?? 'Pending'),
+    assignedCenters: Array.isArray(row.assignedCenters)
+      ? row.assignedCenters
+      : [],
+  }));
+}
+
+// Summary metrics for the FairShare plan stat cards, derived only from the
+// live allocation payload.
+export function derivePlanSummary(payload, allocations) {
+  const totalRequests =
+    typeof payload?.totalRequests === 'number' ? payload.totalRequests : allocations.length;
+  const unitsRequested = allocations.reduce((sum, row) => sum + row.requested, 0);
+  const unitsAllocated = allocations.reduce((sum, row) => sum + row.allocated, 0);
+  const unitsUnfulfilled = allocations.reduce((sum, row) => sum + row.unfulfilled, 0);
+  const centerAssignments = allocations.reduce(
+    (count, row) => count + row.assignedCenters.length,
+    0,
+  );
+
+  return [
+    {
+      id: 'plan-requests',
+      label: 'Total Requests',
+      value: totalRequests,
+      delta: 'Ranked by priority score',
+    },
+    {
+      id: 'plan-requested',
+      label: 'Total Units Requested',
+      value: unitsRequested,
+      delta: 'Across ranked requests',
+    },
+    {
+      id: 'plan-allocated',
+      label: 'Total Units Allocated',
+      value: unitsAllocated,
+      delta: `${centerAssignments} center assignment${centerAssignments === 1 ? '' : 's'}`,
+    },
+    {
+      id: 'plan-unfulfilled',
+      label: 'Total Units Unfulfilled',
+      value: unitsUnfulfilled,
+      delta: unitsUnfulfilled ? 'Awaiting restock' : 'Fully covered',
+    },
+  ];
+}
+
 // Dashboard statistics derived entirely from live payloads.
 export function deriveStats(requestsPayload, inventoryPayload) {
   const requests = Array.isArray(requestsPayload?.requests)

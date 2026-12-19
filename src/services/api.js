@@ -88,3 +88,21 @@ export function fetchInventory() {
 export function createRequest(payload) {
   return request(ENDPOINTS.requests, { method: 'POST', body: payload });
 }
+
+// POST /allocate with an empty JSON body. Returns the generated FairShare
+// plan; generating a plan does not modify any backend state.
+export function generateAllocationPlan() {
+  return request(ENDPOINTS.allocate, { method: 'POST', body: {} });
+}
+
+// POST /commit-allocations with the raw allocations array from POST /allocate,
+// wrapped in the { allocations } envelope the backend handler expects
+// (it reads body.allocations). The allocation objects themselves are sent
+// verbatim — never the display-normalized rows produced by
+// transforms.normalizeAllocations.
+export function commitAllocations(allocations) {
+  return request(ENDPOINTS.commitAllocations, {
+    method: 'POST',
+    body: { allocations },
+  });
+}

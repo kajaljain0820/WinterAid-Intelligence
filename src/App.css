@@ -607,6 +607,14 @@
   cursor: not-allowed;
 }
 
+/* ---------- Allocation plan chips ---------- */
+
+.wa-chip-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* ---------- Placeholder views ---------- */
 
 .wa-placeholder {

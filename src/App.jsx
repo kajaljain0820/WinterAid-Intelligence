@@ -3,6 +3,7 @@ import './App.css';
 import Sidebar from './components/Sidebar';
 import OverviewPage from './components/OverviewPage';
 import ShelterRequestsPage from './components/ShelterRequestsPage';
+import FairShareAllocationPage from './components/FairShareAllocationPage';
 import PlaceholderView from './components/PlaceholderView';
 import useDashboardData from './hooks/useDashboardData';
 import { NAV_ITEMS } from './data/dashboardData';
@@ -57,7 +58,8 @@ function App() {
             />
           )}
           {activeView === 'shelter-requests' && <ShelterRequestsPage />}
-          {!['overview', 'shelter-requests'].includes(activeView) && (
+          {activeView === 'fairshare' && <FairShareAllocationPage />}
+          {!['overview', 'shelter-requests', 'fairshare'].includes(activeView) && (
             <PlaceholderView view={activeView} />
           )}
         </main>
