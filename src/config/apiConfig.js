@@ -18,4 +18,5 @@ export const ENDPOINTS = {
   requests: '/requests',
   allocate: '/allocate',
   commitAllocations: '/commit-allocations',
+  allocationsHistory: '/allocations',
 };

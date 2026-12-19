@@ -9,12 +9,11 @@ const RESOURCE_LABELS = {
   JACKETS: 'Jackets',
 };
 
-// Client-side display labels for known centers; anything new from the API
-// falls back to a neutral name since /inventory carries no center names.
-const CENTER_NAMES = {
-  C101: 'North Regional Depot',
-  C102: 'South Regional Depot',
-};
+// Display name derived from the centerId itself; the backend provides no
+// center names or online/offline status fields.
+function centerDisplayName(centerId) {
+  return `Center ${centerId}`;
+}
 
 function titleCase(value) {
   return String(value)
@@ -69,7 +68,8 @@ export function buildCreateRequestPayload({ shelterId, itemType, quantity, peopl
 // The API returns one flat record per (centerId, itemType). Group them by
 // centerId, exposing both named blankets/jackets fields (for the existing
 // components) and a generic resources list that preserves any other item
-// types the backend reports later.
+// types the backend reports later. The API carries no center names or status
+// flags, so the display name is derived from the centerId itself.
 export function normalizeInventory(payload) {
   const records = Array.isArray(payload?.inventory) ? payload.inventory : [];
 
@@ -82,7 +82,7 @@ export function normalizeInventory(payload) {
     if (!centers.has(centerId)) {
       centers.set(centerId, {
         centerId,
-        centerName: CENTER_NAMES[centerId] ?? 'Resource Center',
+        centerName: centerDisplayName(centerId),
         resources: [],
       });
     }
@@ -169,6 +169,105 @@ export function derivePlanSummary(payload, allocations) {
       label: 'Total Units Unfulfilled',
       value: unitsUnfulfilled,
       delta: unitsUnfulfilled ? 'Awaiting restock' : 'Fully covered',
+    },
+  ];
+}
+
+// GET /allocations payload -> rows shaped for the Allocation History table:
+// { allocationId, requestId, shelterId, centerId, resourceType, quantity,
+//   priorityScore, status, createdAt }. Rows are sorted newest first by the
+// backend-provided createdAt timestamp.
+export function normalizeAllocationHistory(payload) {
+  const rows = Array.isArray(payload?.allocations) ? payload.allocations : [];
+  return rows
+    .map((row) => ({
+      allocationId: row.allocationId,
+      requestId: row.requestId,
+      shelterId: row.shelterId,
+      centerId: row.centerId,
+      resourceType: resourceLabel(row.itemType),
+      quantity: row.quantity ?? 0,
+      priorityScore: row.priorityScore ?? 0,
+      status: titleCase(row.status ?? 'Pending'),
+      createdAt: row.createdAt ?? null,
+    }))
+    .sort((a, b) => {
+      const timeA = a.createdAt ? Date.parse(a.createdAt) : 0;
+      const timeB = b.createdAt ? Date.parse(b.createdAt) : 0;
+      return timeB - timeA;
+    });
+}
+
+// Summary metrics for the Allocation History stat cards, derived only from
+// the live allocation records.
+export function deriveHistorySummary(rows) {
+  const unitsReserved = rows.reduce((sum, row) => sum + row.quantity, 0);
+  const centerIds = Array.from(
+    new Set(rows.map((row) => row.centerId).filter(Boolean)),
+  );
+
+  return [
+    {
+      id: 'history-records',
+      label: 'Allocation Records',
+      value: rows.length,
+      delta: 'Committed allocation entries',
+    },
+    {
+      id: 'history-units',
+      label: 'Units Reserved',
+      value: unitsReserved,
+      delta: 'Total quantity committed',
+    },
+    {
+      id: 'history-centers',
+      label: 'Centers Involved',
+      value: centerIds.length,
+      delta: centerIds.length ? centerIds.join(' · ') : 'No centers yet',
+    },
+  ];
+}
+
+// Summary metrics for the Inventory Centers page, derived from the grouped
+// live inventory records: active centers, summed totalStock, summed reserved,
+// and summed available across every (center, itemType) record.
+export function deriveInventorySummary(centers) {
+  const resources = centers.flatMap((center) => center.resources ?? []);
+  const totalStock = resources.reduce((sum, row) => sum + row.totalStock, 0);
+  const reserved = resources.reduce((sum, row) => sum + row.reserved, 0);
+  const available = resources.reduce((sum, row) => sum + row.available, 0);
+  const itemTypes = Array.from(
+    new Set(resources.map((row) => row.itemType).filter(Boolean)),
+  );
+
+  return [
+    {
+      id: 'inventory-centers',
+      label: 'Active Centers',
+      value: centers.length,
+      delta: centers.length
+        ? centers.map((center) => center.centerId).join(' · ')
+        : 'No centers reporting',
+    },
+    {
+      id: 'inventory-stock',
+      label: 'Total Stock',
+      value: totalStock,
+      delta: 'Across all centers and item types',
+    },
+    {
+      id: 'inventory-reserved',
+      label: 'Reserved Units',
+      value: reserved,
+      delta: 'Committed to shelter requests',
+    },
+    {
+      id: 'inventory-available',
+      label: 'Available Units',
+      value: available,
+      delta: itemTypes.length
+        ? `${itemTypes.join(' · ')} tracked`
+        : 'No item types tracked',
     },
   ];
 }

@@ -35,7 +35,6 @@ export default function CenterCard({ center }) {
           <h3 className="wa-center-card__id">{center.centerId}</h3>
           <p className="wa-center-card__name">{center.centerName}</p>
         </div>
-        <span className="wa-center-card__status">Online</span>
       </header>
       {toResourceRows(center).map((resource) => (
         <InventoryRow
