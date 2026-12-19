@@ -1,0 +1,74 @@
+/* Global tokens and base styles for WinterAid Intelligence. */
+
+:root {
+  --navy-900: #0b1f3a;
+  --navy-800: #10294c;
+  --navy-700: #163458;
+  --green-600: #0f9d58;
+  --green-500: #17b26a;
+  --green-100: #e7f7ee;
+  --green-050: #f2fbf6;
+
+  --ink-900: #1c2430;
+  --ink-700: #475361;
+  --ink-500: #6b7785;
+  --line: #e3e8ee;
+  --surface: #ffffff;
+  --surface-alt: #f6f8fa;
+
+  --amber-600: #b7791f;
+  --amber-100: #fdf3e0;
+  --red-600: #c0392b;
+  --red-100: #fdecea;
+  --blue-600: #1f6feb;
+  --blue-100: #e8f1fe;
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgba(16, 41, 76, 0.06), 0 8px 24px rgba(16, 41, 76, 0.06);
+  --font: 'Segoe UI', system-ui, -apple-system, Roboto, Helvetica, Arial,
+    sans-serif;
+  --mono: ui-monospace, Consolas, 'Courier New', monospace;
+
+  font-family: var(--font);
+  color: var(--ink-900);
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--surface-alt);
+  color: var(--ink-900);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
