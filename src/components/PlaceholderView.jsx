@@ -4,10 +4,6 @@ import { NAV_ITEMS } from '../data/dashboardData';
 // Simple stand-in screens for sections whose workflows are not built yet.
 
 const COPY = {
-  'shelter-requests': {
-    title: 'Shelter Requests',
-    text: 'Review, triage, and approve incoming resource requests from partner shelters.',
-  },
   fairshare: {
     title: 'FairShare Allocation',
     text: 'Run proportional allocation runs that distribute available stock across approved requests.',

@@ -1,35 +1,11 @@
 import StatsGrid from './StatsGrid';
 import RequestsTable from './RequestsTable';
 import InventoryOverview from './InventoryOverview';
+import StatusStrip from './StatusStrip';
 
 // Composition-only screen: every dataset arrives as props. The status strip
 // communicates loading, live, and sample-fallback states without altering the
 // surrounding layout.
-
-function StatusStrip({ isLoading, isFallback, error }) {
-  if (isLoading) {
-    return (
-      <p className="wa-status wa-status--loading" role="status">
-        Loading live data from the WinterAid backend…
-      </p>
-    );
-  }
-
-  if (isFallback) {
-    return (
-      <p className="wa-status wa-status--fallback" role="alert">
-        Showing sample data. Live API unavailable
-        {error ? `: ${error}` : '.'}
-      </p>
-    );
-  }
-
-  return (
-    <p className="wa-status wa-status--live" role="status">
-      Showing live data from the WinterAid AWS backend.
-    </p>
-  );
-}
 
 export default function OverviewPage({
   stats,

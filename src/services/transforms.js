@@ -31,7 +31,9 @@ function resourceLabel(itemType) {
 }
 
 // GET /requests payload -> rows shaped for RequestsTable:
-// { id, shelterId, resourceType, quantity, urgency, status }
+// { id, shelterId, resourceType, quantity, urgency, status } plus optional
+// pass-through fields (allocatedQuantity, peopleInNeed, deprivationScore,
+// createdAt, updatedAt) that pages can display without another mapping layer.
 export function normalizeRequests(payload) {
   const rows = Array.isArray(payload?.requests) ? payload.requests : [];
   return rows.map((row) => ({
@@ -41,7 +43,25 @@ export function normalizeRequests(payload) {
     quantity: row.quantity ?? 0,
     urgency: titleCase(row.urgency ?? 'Medium'),
     status: titleCase(row.status ?? 'Open'),
+    allocatedQuantity: row.allocatedQuantity ?? 0,
+    peopleInNeed: row.peopleInNeed ?? 0,
+    deprivationScore: row.deprivationScore ?? null,
+    createdAt: row.createdAt ?? null,
+    updatedAt: row.updatedAt ?? null,
   }));
+}
+
+// Form values -> the confirmed POST /requests body shape. Only the five
+// backend-defined fields are sent; requestId and timestamps are generated
+// server-side. Values are coerced to the numbers the API expects.
+export function buildCreateRequestPayload({ shelterId, itemType, quantity, peopleInNeed, urgency }) {
+  return {
+    shelterId: shelterId.trim().toUpperCase(),
+    itemType: String(itemType).toUpperCase(),
+    quantity: Number(quantity),
+    peopleInNeed: Number(peopleInNeed),
+    urgency: String(urgency).toUpperCase(),
+  };
 }
 
 // GET /inventory payload -> center-wise data for the inventory components.

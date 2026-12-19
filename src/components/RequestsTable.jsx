@@ -19,17 +19,25 @@ const STATUS_KIND = {
   fulfilled: 'fulfilled',
 };
 
-export default function RequestsTable({ requests }) {
+// Panel copy is prop-driven so the Overview keeps its wording while the
+// Shelter Requests page can supply its own.
+
+export default function RequestsTable({
+  requests,
+  title = 'Recent Shelter Requests',
+  subtitle = 'Latest resource requests submitted by partner shelters',
+  metaLabel = 'requests',
+}) {
   return (
     <div className="wa-panel">
       <header className="wa-panel__head">
         <div>
-          <h2 className="wa-panel__title">Recent Shelter Requests</h2>
-          <p className="wa-panel__subtitle">
-            Latest resource requests submitted by partner shelters
-          </p>
+          <h2 className="wa-panel__title">{title}</h2>
+          <p className="wa-panel__subtitle">{subtitle}</p>
         </div>
-        <span className="wa-panel__meta">{requests.length} requests</span>
+        <span className="wa-panel__meta">
+          {requests.length} {metaLabel}
+        </span>
       </header>
 
       <div className="wa-table-wrap">

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import './App.css';
 import Sidebar from './components/Sidebar';
 import OverviewPage from './components/OverviewPage';
+import ShelterRequestsPage from './components/ShelterRequestsPage';
 import PlaceholderView from './components/PlaceholderView';
 import useDashboardData from './hooks/useDashboardData';
 import { NAV_ITEMS } from './data/dashboardData';
@@ -45,7 +46,7 @@ function App() {
         </header>
 
         <main className="wa-content">
-          {activeView === 'overview' ? (
+          {activeView === 'overview' && (
             <OverviewPage
               stats={stats}
               requests={requests}
@@ -54,7 +55,9 @@ function App() {
               isFallback={isFallback}
               error={error}
             />
-          ) : (
+          )}
+          {activeView === 'shelter-requests' && <ShelterRequestsPage />}
+          {!['overview', 'shelter-requests'].includes(activeView) && (
             <PlaceholderView view={activeView} />
           )}
         </main>
