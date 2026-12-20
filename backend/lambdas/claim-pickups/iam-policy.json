@@ -29,6 +29,14 @@
       "Resource": "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/WinterAidShelterRequests"
     },
     {
+      "Sid": "DynamoDBInventoryUpdate",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:UpdateItem"
+      ],
+      "Resource": "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/WinterAidInventory"
+    },
+    {
       "Sid": "CloudWatchLogsWrite",
       "Effect": "Allow",
       "Action": [

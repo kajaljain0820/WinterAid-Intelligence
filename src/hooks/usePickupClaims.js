@@ -3,6 +3,8 @@ import {
   claimPickup,
   fetchAllocations,
   fetchClaims,
+  markPickupDelivered,
+  markPickupInTransit,
   releasePickup,
 } from '../services/api';
 import {
@@ -75,6 +77,15 @@ export default function usePickupClaims() {
     }
   }
 
+function isDuplicateClaimConflict(err) {
+  if (err?.status !== 409) return false;
+  const msg = String(err.message ?? '');
+  return (
+    /already claimed/i.test(msg) ||
+    /failed with status 409/i.test(msg)
+  );
+}
+
   const claim = useCallback(
     async (allocationId) => {
       setIsActing(true);
@@ -87,10 +98,13 @@ export default function usePickupClaims() {
         return true;
       } catch (err) {
         setActionError(
-          err?.status === 409
+          isDuplicateClaimConflict(err)
             ? 'Sorry! This bundle was just claimed by another volunteer. Please refresh the list and choose another available bundle.'
             : err.message,
         );
+        if (err?.status === 409 || err?.status === 404) {
+          await reloadAfterAction();
+        }
         return false;
       } finally {
         setIsActing(false);
@@ -111,6 +125,59 @@ export default function usePickupClaims() {
         return true;
       } catch (err) {
         setActionError(err.message);
+        if (err?.status === 409 || err?.status === 404) {
+          await reloadAfterAction();
+        }
+        return false;
+      } finally {
+        setIsActing(false);
+      }
+    },
+    [],
+  );
+
+  const startTransit = useCallback(
+    async (allocationId) => {
+      setIsActing(true);
+      setActionError(null);
+      setActionMessage(null);
+      try {
+        const payload = await markPickupInTransit(allocationId);
+        setActionMessage(payload?.message ?? 'Pickup marked in transit.');
+        await reloadAfterAction();
+        return true;
+      } catch (err) {
+        setActionError(err.message);
+        if (err?.status === 409 || err?.status === 404) {
+          await reloadAfterAction();
+        }
+        return false;
+      } finally {
+        setIsActing(false);
+      }
+    },
+    [],
+  );
+
+  const markDelivered = useCallback(
+    async ({ allocationId, recipientName, deliveryNote }) => {
+      setIsActing(true);
+      setActionError(null);
+      setActionMessage(null);
+      try {
+        const payload = await markPickupDelivered({
+          allocationId,
+          recipientName,
+          deliveryNote,
+        });
+        setActionMessage(payload?.message ?? 'Pickup marked delivered.');
+        await reloadAfterAction();
+        return true;
+      } catch (err) {
+        setActionError(err.message);
+        if (err?.status === 409 || err?.status === 404) {
+          await reloadAfterAction();
+        }
         return false;
       } finally {
         setIsActing(false);
@@ -130,6 +197,8 @@ export default function usePickupClaims() {
       isActing,
       claim,
       release,
+      startTransit,
+      markDelivered,
       refresh,
     }),
     [
@@ -142,6 +211,8 @@ export default function usePickupClaims() {
       isActing,
       claim,
       release,
+      startTransit,
+      markDelivered,
       refresh,
     ],
   );

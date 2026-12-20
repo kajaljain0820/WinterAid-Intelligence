@@ -70,10 +70,19 @@ async function request(endpoint, { method = 'GET', body } = {}) {
     }
 
     if (!response.ok) {
-      throw new ApiError(
-        `Request to ${endpoint} failed with status ${response.status}`,
-        { status: response.status, endpoint },
-      );
+      let message = `Request to ${endpoint} failed with status ${response.status}`;
+      try {
+        const errorText = await response.text();
+        if (errorText) {
+          const errorPayload = JSON.parse(errorText);
+          if (typeof errorPayload?.message === 'string' && errorPayload.message.trim()) {
+            message = errorPayload.message;
+          }
+        }
+      } catch {
+        // Keep the default HTTP status error message when body is not JSON.
+      }
+      throw new ApiError(message, { status: response.status, endpoint });
     }
 
     // POST success responses may carry an empty body (204) or JSON; accept both.
@@ -147,6 +156,26 @@ export function releasePickup(allocationId) {
     method: 'POST',
     body: { allocationId },
   });
+}
+
+// POST /claims/in-transit with { allocationId }; transitions an active claim
+// owned by the authenticated volunteer to IN_TRANSIT.
+export function markPickupInTransit(allocationId) {
+  return request(ENDPOINTS.claimsInTransit, {
+    method: 'POST',
+    body: { allocationId },
+  });
+}
+
+// POST /claims/deliver with { allocationId } and optional recipientName /
+// deliveryNote; completes delivery and deducts reserved inventory atomically.
+export function markPickupDelivered({ allocationId, recipientName, deliveryNote }) {
+  const body = { allocationId };
+  const trimmedRecipient = recipientName?.trim();
+  const trimmedNote = deliveryNote?.trim();
+  if (trimmedRecipient) body.recipientName = trimmedRecipient;
+  if (trimmedNote) body.deliveryNote = trimmedNote;
+  return request(ENDPOINTS.claimsDeliver, { method: 'POST', body });
 }
 
 // POST /requests with the confirmed body shape:

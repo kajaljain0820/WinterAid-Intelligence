@@ -239,12 +239,48 @@ verified JWT `sub` and `CLAIMED` status holds, and the allocation record returns
 to `RESERVED` with `pickedUpBy` removed. Success response uses
 `"message": "Pickup released successfully"`.
 
+## POST /claims/in-transit
+
+Requires a verified Cognito JWT (`Authorization: Bearer <token>`). Request body:
+`{ "allocationId": "22e00051-..." }`. Transitions both `WinterAidPickupClaims`
+(`CLAIMED` → `IN_TRANSIT`) and `WinterAidAllocations` (`PICKED_UP` → `IN_TRANSIT`)
+atomically when the caller's verified JWT `sub` matches `volunteerId` /
+`pickedUpBy`. Records `inTransitAt` and `updatedAt`. Returns `409` for wrong
+owner or invalid state.
+
+## POST /claims/deliver
+
+Requires a verified Cognito JWT (`Authorization: Bearer <token>`).
+
+Request:
+
+```json
+{
+  "allocationId": "22e00051-...",
+  "recipientName": "Shelter Warden (optional, max 120 chars)",
+  "deliveryNote": "Handed over at main gate (optional, max 500 chars)"
+}
+```
+
+Effects (single atomic DynamoDB transaction across 3 tables):
+- `WinterAidPickupClaims`: `IN_TRANSIT` → `DELIVERED` (matching JWT `sub`),
+  sets `deliveredAt`, `updatedAt`, and optional `recipientName`/`deliveryNote`.
+- `WinterAidAllocations`: `IN_TRANSIT` → `DELIVERED` (matching `pickedUpBy`,
+  `centerId`, `itemType`, `quantity`), sets `deliveredAt` and `updatedAt`.
+- `WinterAidInventory`: decrements `reserved` and `totalStock` by
+  `allocation.quantity` (guarded by `reserved >= :qty AND totalStock >= :qty`);
+  `available` is unchanged.
+
+`DELIVERED` and `IN_TRANSIT` records cannot be released or re-claimed. Repeated
+delivery calls return HTTP `409` and never deduct stock twice.
+
 ## GET /claims
 
 Requires a verified Cognito JWT (`Authorization: Bearer <token>`). Returns all
 claim records using an explicit non-personal projection (`allocationId`,
-`volunteerId` = opaque Cognito `sub`, `status`, `claimedAt`, optional
-`releasedAt`) so authenticated volunteers can distinguish available vs claimed
+`volunteerId` = opaque Cognito `sub`, `status`, `claimedAt`, plus optional
+`releasedAt`, `inTransitAt`, `deliveredAt`, `recipientName`, `deliveryNote`) so
+authenticated volunteers can distinguish available vs claimed/in-transit/delivered
 bundles without exposing personal information (email, name, phone).
 
 Response:

@@ -874,6 +874,35 @@
   margin-top: 2px;
 }
 
+/* ---------- Delivery lifecycle actions & inline proof form ---------- */
+
+.wa-action-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wa-proof-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  white-space: normal;
+}
+
+.wa-delivery-row td {
+  background: var(--surface-alt);
+  padding: 16px;
+}
+
+.wa-delivery-form {
+  margin: 0;
+}
+
+.wa-delivery-form__error {
+  grid-column: 1 / -1;
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 1100px) {

@@ -21,6 +21,8 @@ export const ENDPOINTS = {
   allocationsHistory: '/allocations',
   claims: '/claims',
   claimsRelease: '/claims/release',
+  claimsInTransit: '/claims/in-transit',
+  claimsDeliver: '/claims/deliver',
   shelters: '/shelters',
   centers: '/centers',
 };

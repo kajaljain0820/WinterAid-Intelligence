@@ -315,7 +315,12 @@ test('unexpected failure returns 500 without internal details', async () => {
 // synchronous commit phase (after an async yield so concurrent callers truly
 // interleave before committing), mirroring DynamoDB's all-or-nothing
 // transaction semantics.
-function createAtomicTables({ claims = {}, allocations = {}, requests = {} } = {}) {
+function createAtomicTables({
+  claims = {},
+  allocations = {},
+  requests = {},
+  inventory = {},
+} = {}) {
   const tables = {
     WinterAidPickupClaims: new Map(
       Object.entries(claims).map(([k, v]) => [k, { ...v }]),
@@ -326,7 +331,17 @@ function createAtomicTables({ claims = {}, allocations = {}, requests = {} } = {
     WinterAidShelterRequests: new Map(
       Object.entries(requests).map(([k, v]) => [k, { ...v }]),
     ),
+    WinterAidInventory: new Map(
+      Object.entries(inventory).map(([k, v]) => [k, { ...v }]),
+    ),
   };
+
+  function resolveKey(keyObj) {
+    if (keyObj.centerId && keyObj.itemType) {
+      return `${keyObj.centerId}#${keyObj.itemType}`;
+    }
+    return keyObj.allocationId ?? keyObj.requestId;
+  }
 
   function evaluateCondition(expr, existing, names = {}, values = {}) {
     if (!expr) return true;
@@ -376,6 +391,33 @@ function createAtomicTables({ claims = {}, allocations = {}, requests = {} } = {
           existing.pickedUpBy === values[':vol'],
       );
     }
+    if (expr === '#status = :inTransit AND volunteerId = :vol') {
+      return Boolean(
+        existing &&
+          existing[statusAttr] === values[':inTransit'] &&
+          existing.volunteerId === values[':vol'],
+      );
+    }
+    if (
+      expr ===
+      '#status = :inTransit AND pickedUpBy = :vol AND centerId = :center AND itemType = :item AND #quantity = :qty'
+    ) {
+      return Boolean(
+        existing &&
+          existing[statusAttr] === values[':inTransit'] &&
+          existing.pickedUpBy === values[':vol'] &&
+          existing.centerId === values[':center'] &&
+          existing.itemType === values[':item'] &&
+          existing[qtyAttr] === values[':qty'],
+      );
+    }
+    if (expr === 'reserved >= :qty AND totalStock >= :qty') {
+      return Boolean(
+        existing &&
+          existing.reserved >= values[':qty'] &&
+          existing.totalStock >= values[':qty'],
+      );
+    }
     throw new Error(`Unsupported ConditionExpression in test stub: ${expr}`);
   }
 
@@ -398,15 +440,37 @@ function createAtomicTables({ claims = {}, allocations = {}, requests = {} } = {
       delete next.pickedUpBy;
       return next;
     }
+    if (expr === 'SET #status = :inTransit, inTransitAt = :now, updatedAt = :now') {
+      next[statusAttr] = values[':inTransit'];
+      next.inTransitAt = values[':now'];
+      next.updatedAt = values[':now'];
+      return next;
+    }
+    if (expr.startsWith('SET #status = :delivered, deliveredAt = :now, updatedAt = :now')) {
+      next[statusAttr] = values[':delivered'];
+      next.deliveredAt = values[':now'];
+      next.updatedAt = values[':now'];
+      if (expr.includes('recipientName = :recipientName')) {
+        next.recipientName = values[':recipientName'];
+      }
+      if (expr.includes('deliveryNote = :deliveryNote')) {
+        next.deliveryNote = values[':deliveryNote'];
+      }
+      return next;
+    }
+    if (expr === 'SET reserved = reserved - :qty, totalStock = totalStock - :qty, updatedAt = :now') {
+      next.reserved -= values[':qty'];
+      next.totalStock -= values[':qty'];
+      next.updatedAt = values[':now'];
+      return next;
+    }
     throw new Error(`Unsupported UpdateExpression in test stub: ${expr}`);
   }
 
   function install() {
     __setGetBehavior(async (command) => {
       const table = tables[command.input.TableName];
-      const key =
-        command.input.Key.allocationId ?? command.input.Key.requestId;
-      const item = table?.get(key);
+      const item = table?.get(resolveKey(command.input.Key));
       return { Item: item ? { ...item } : undefined };
     });
 
@@ -423,9 +487,7 @@ function createAtomicTables({ claims = {}, allocations = {}, requests = {} } = {
       const reasons = transactItems.map((entry) => {
         const op = entry.Put ?? entry.Update ?? entry.ConditionCheck;
         const table = tables[op.TableName];
-        const key = entry.Put
-          ? op.Item.allocationId
-          : (op.Key.allocationId ?? op.Key.requestId);
+        const key = entry.Put ? op.Item.allocationId : resolveKey(op.Key);
         const existing = table.get(key);
         const ok = evaluateCondition(
           op.ConditionExpression,
@@ -447,7 +509,7 @@ function createAtomicTables({ claims = {}, allocations = {}, requests = {} } = {
           table.set(entry.Put.Item.allocationId, { ...entry.Put.Item });
         } else if (entry.Update) {
           const table = tables[entry.Update.TableName];
-          const key = entry.Update.Key.allocationId;
+          const key = resolveKey(entry.Update.Key);
           const existing = table.get(key);
           table.set(
             key,
@@ -1190,4 +1252,263 @@ test('legacy cancellation reason property remains compatible', async () => {
     JSON.parse(releaseResult.body).message,
     'Only the claiming volunteer can release this pickup.',
   );
+});
+
+function createLifecycleDb({
+  claimStatus = 'CLAIMED',
+  allocStatus = 'PICKED_UP',
+  owner = 'sub-vol-1',
+  reserved = 20,
+  totalStock = 50,
+  available = 30,
+  quantity = 10,
+} = {}) {
+  return createAtomicTables({
+    claims: {
+      'ALLOC-LIFE': {
+        allocationId: 'ALLOC-LIFE',
+        volunteerId: owner,
+        status: claimStatus,
+        claimedAt: '2026-12-20T08:00:00.000Z',
+      },
+    },
+    allocations: {
+      'ALLOC-LIFE': {
+        allocationId: 'ALLOC-LIFE',
+        requestId: 'REQ-LIFE',
+        shelterId: 'SH101',
+        centerId: 'C101',
+        itemType: 'BLANKET',
+        quantity,
+        status: allocStatus,
+        pickedUpBy: owner,
+      },
+    },
+    requests: {
+      'REQ-LIFE': {
+        requestId: 'REQ-LIFE',
+        shelterId: 'SH101',
+        itemType: 'BLANKET',
+        quantity: 20,
+        allocatedQuantity: 20,
+        status: 'ALLOCATED',
+      },
+    },
+    inventory: {
+      'C101#BLANKET': {
+        centerId: 'C101',
+        itemType: 'BLANKET',
+        available,
+        reserved,
+        totalStock,
+      },
+    },
+  });
+}
+
+test('full lifecycle CLAIMED -> IN_TRANSIT -> DELIVERED persists timestamps, proof fields, and deducts inventory once', async () => {
+  reset();
+  const db = createLifecycleDb();
+  db.install();
+
+  const transitRes = await handler({
+    requestContext: v2Auth('POST', 'sub-vol-1'),
+    rawPath: '/claims/in-transit',
+    body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+  });
+  const transitBody = JSON.parse(transitRes.body);
+  assert.equal(transitRes.statusCode, 200);
+  assert.equal(transitBody.status, 'IN_TRANSIT');
+  assert.ok(transitBody.inTransitAt);
+  assert.equal(db.tables.WinterAidPickupClaims.get('ALLOC-LIFE').status, 'IN_TRANSIT');
+  assert.equal(db.tables.WinterAidAllocations.get('ALLOC-LIFE').status, 'IN_TRANSIT');
+  // Inventory unchanged while in transit.
+  assert.equal(db.tables.WinterAidInventory.get('C101#BLANKET').reserved, 20);
+  assert.equal(db.tables.WinterAidInventory.get('C101#BLANKET').totalStock, 50);
+
+  const deliverRes = await handler({
+    requestContext: v2Auth('POST', 'sub-vol-1'),
+    rawPath: '/claims/deliver',
+    body: JSON.stringify({
+      allocationId: 'ALLOC-LIFE',
+      recipientName: '  Shelter Warden  ',
+      deliveryNote: '  Left at main gate  ',
+    }),
+  });
+  const deliverBody = JSON.parse(deliverRes.body);
+  assert.equal(deliverRes.statusCode, 200);
+  assert.equal(deliverBody.status, 'DELIVERED');
+  assert.equal(deliverBody.recipientName, 'Shelter Warden');
+  assert.equal(deliverBody.deliveryNote, 'Left at main gate');
+  assert.ok(deliverBody.deliveredAt);
+
+  const claim = db.tables.WinterAidPickupClaims.get('ALLOC-LIFE');
+  assert.equal(claim.status, 'DELIVERED');
+  assert.equal(claim.recipientName, 'Shelter Warden');
+  assert.equal(claim.deliveryNote, 'Left at main gate');
+  assert.ok(claim.inTransitAt);
+  assert.ok(claim.deliveredAt);
+
+  const alloc = db.tables.WinterAidAllocations.get('ALLOC-LIFE');
+  assert.equal(alloc.status, 'DELIVERED');
+  assert.ok(alloc.deliveredAt);
+
+  const inv = db.tables.WinterAidInventory.get('C101#BLANKET');
+  assert.equal(inv.reserved, 10);
+  assert.equal(inv.totalStock, 40);
+  assert.equal(inv.available, 30);
+
+  // GET /claims projects lifecycle fields without exposing PII.
+  const listRes = await handler({
+    requestContext: v2Auth('GET', 'sub-vol-2'),
+    rawPath: '/claims',
+  });
+  const listBody = JSON.parse(listRes.body);
+  assert.equal(listRes.statusCode, 200);
+  assert.equal(listBody.claims[0].inTransitAt, transitBody.inTransitAt);
+  assert.equal(listBody.claims[0].deliveredAt, deliverBody.deliveredAt);
+  assert.equal(listBody.claims[0].recipientName, 'Shelter Warden');
+  assert.equal(listBody.claims[0].deliveryNote, 'Left at main gate');
+
+  // Duplicate delivery returns 409 and never deducts stock twice.
+  const dupRes = await handler({
+    requestContext: v2Auth('POST', 'sub-vol-1'),
+    rawPath: '/claims/deliver',
+    body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+  });
+  assert.equal(dupRes.statusCode, 409);
+  assert.equal(db.tables.WinterAidInventory.get('C101#BLANKET').reserved, 10);
+  assert.equal(db.tables.WinterAidInventory.get('C101#BLANKET').totalStock, 40);
+});
+
+test('wrong volunteer cannot mark pickup in transit or delivered', async () => {
+  reset();
+  const db = createLifecycleDb();
+  db.install();
+
+  const transitRes = await handler({
+    requestContext: v2Auth('POST', 'sub-attacker'),
+    rawPath: '/claims/in-transit',
+    body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+  });
+  assert.equal(transitRes.statusCode, 409);
+  assert.equal(
+    JSON.parse(transitRes.body).message,
+    'Only the claiming volunteer can mark an active claim as in transit.',
+  );
+
+  // Move to IN_TRANSIT as owner, then attempt deliver as attacker.
+  const ownerTransit = await handler({
+    requestContext: v2Auth('POST', 'sub-vol-1'),
+    rawPath: '/claims/in-transit',
+    body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+  });
+  assert.equal(ownerTransit.statusCode, 200);
+
+  const deliverRes = await handler({
+    requestContext: v2Auth('POST', 'sub-attacker'),
+    rawPath: '/claims/deliver',
+    body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+  });
+  assert.equal(deliverRes.statusCode, 409);
+  assert.equal(
+    JSON.parse(deliverRes.body).message,
+    'Only the claiming volunteer can deliver an in-transit pickup.',
+  );
+  assert.equal(db.tables.WinterAidInventory.get('C101#BLANKET').reserved, 20);
+});
+
+test('direct delivery without in-transit fails with 409', async () => {
+  reset();
+  const db = createLifecycleDb({ claimStatus: 'CLAIMED', allocStatus: 'PICKED_UP' });
+  db.install();
+
+  const res = await handler({
+    requestContext: v2Auth('POST', 'sub-vol-1'),
+    rawPath: '/claims/deliver',
+    body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+  });
+  assert.equal(res.statusCode, 409);
+  assert.equal(db.tables.WinterAidPickupClaims.get('ALLOC-LIFE').status, 'CLAIMED');
+  assert.equal(db.tables.WinterAidInventory.get('C101#BLANKET').reserved, 20);
+});
+
+test('release and reclaim are rejected while IN_TRANSIT or DELIVERED', async () => {
+  for (const status of ['IN_TRANSIT', 'DELIVERED']) {
+    reset();
+    const db = createLifecycleDb({ claimStatus: status, allocStatus: status });
+    db.install();
+
+    const releaseRes = await handler({
+      requestContext: v2Auth('POST', 'sub-vol-1'),
+      rawPath: '/claims/release',
+      body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+    });
+    assert.equal(releaseRes.statusCode, 409);
+
+    const reclaimRes = await handler({
+      requestContext: v2Auth('POST', 'sub-vol-2'),
+      rawPath: '/claims',
+      body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+    });
+    assert.equal(reclaimRes.statusCode, 409);
+    assert.equal(db.tables.WinterAidPickupClaims.get('ALLOC-LIFE').status, status);
+  }
+});
+
+test('missing JWT returns 401 for in-transit and deliver routes', async () => {
+  reset();
+  for (const path of ['/claims/in-transit', '/claims/deliver']) {
+    const res = await handler({
+      httpMethod: 'POST',
+      path,
+      body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+    });
+    assert.equal(res.statusCode, 401);
+    assert.equal(JSON.parse(res.body).message, 'Authentication required');
+  }
+  assert.equal(__stubState().sendCalls, 0);
+});
+
+test('delivery fails with 409 and rolls back atomically when inventory is insufficient', async () => {
+  reset();
+  const db = createLifecycleDb({
+    claimStatus: 'IN_TRANSIT',
+    allocStatus: 'IN_TRANSIT',
+    reserved: 5,
+    totalStock: 50,
+    quantity: 10,
+  });
+  db.install();
+
+  const res = await handler({
+    requestContext: v2Auth('POST', 'sub-vol-1'),
+    rawPath: '/claims/deliver',
+    body: JSON.stringify({ allocationId: 'ALLOC-LIFE' }),
+  });
+  assert.equal(res.statusCode, 409);
+  assert.equal(
+    JSON.parse(res.body).message,
+    'Inventory reservation is insufficient to complete delivery.',
+  );
+  assert.equal(db.tables.WinterAidPickupClaims.get('ALLOC-LIFE').status, 'IN_TRANSIT');
+  assert.equal(db.tables.WinterAidAllocations.get('ALLOC-LIFE').status, 'IN_TRANSIT');
+  assert.equal(db.tables.WinterAidInventory.get('C101#BLANKET').reserved, 5);
+});
+
+test('delivery proof validation rejects over-length or non-string fields with 400', async () => {
+  reset();
+  for (const patch of [
+    { recipientName: 123 },
+    { recipientName: 'A'.repeat(121) },
+    { deliveryNote: 'B'.repeat(501) },
+  ]) {
+    const res = await handler({
+      requestContext: v2Auth('POST', 'sub-vol-1'),
+      rawPath: '/claims/deliver',
+      body: JSON.stringify({ allocationId: 'ALLOC-LIFE', ...patch }),
+    });
+    assert.equal(res.statusCode, 400);
+  }
+  assert.equal(__stubState().sendCalls, 0);
 });

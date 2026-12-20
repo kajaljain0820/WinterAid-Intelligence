@@ -231,7 +231,8 @@ export function deriveHistorySummary(rows) {
 }
 
 // GET /claims payload -> claim rows keyed by allocationId:
-// { allocationId, volunteerId, status, claimedAt, releasedAt }.
+// { allocationId, volunteerId, status, claimedAt, releasedAt, inTransitAt,
+//   deliveredAt, recipientName, deliveryNote }.
 export function normalizeClaims(payload) {
   const rows = Array.isArray(payload?.claims) ? payload.claims : [];
   return rows.map((row) => ({
@@ -240,6 +241,10 @@ export function normalizeClaims(payload) {
     status: titleCase(row.status ?? 'Claimed'),
     claimedAt: row.claimedAt ?? null,
     releasedAt: row.releasedAt ?? null,
+    inTransitAt: row.inTransitAt ?? null,
+    deliveredAt: row.deliveredAt ?? null,
+    recipientName: row.recipientName ?? null,
+    deliveryNote: row.deliveryNote ?? null,
   }));
 }
 

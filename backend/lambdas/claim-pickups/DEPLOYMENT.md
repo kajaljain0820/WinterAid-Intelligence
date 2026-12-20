@@ -74,6 +74,7 @@ replacing `<ACCOUNT_ID>` with your 12-digit AWS account ID:
 - `dynamodb:PutItem`, `dynamodb:UpdateItem`, `dynamodb:Scan` on `WinterAidPickupClaims`
 - `dynamodb:GetItem`, `dynamodb:UpdateItem` on `WinterAidAllocations`
 - `dynamodb:ConditionCheckItem` on `WinterAidShelterRequests`
+- `dynamodb:UpdateItem` on `WinterAidInventory` (delivery completion deducts `reserved` and `totalStock` atomically)
 - `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents` on `/aws/lambda/WinterAidClaimPickups`
 
 > Note: DynamoDB authorizes each individual operation inside `TransactWriteItems`
@@ -94,8 +95,12 @@ Configure these routes pointing to `WinterAidClaimPickups` via Lambda proxy inte
 | `GET` | `/claims` | List claim records from `WinterAidPickupClaims` |
 | `POST` | `/claims` | Claim a `RESERVED` allocation (or re-claim a `RELEASED` one) |
 | `POST` | `/claims/release` | Release a `CLAIMED` allocation (claiming volunteer only) |
+| `POST` | `/claims/in-transit` | Transition `CLAIMED`/`PICKED_UP` → `IN_TRANSIT` (claiming volunteer only) |
+| `POST` | `/claims/deliver` | Transition `IN_TRANSIT` → `DELIVERED` and deduct `reserved` & `totalStock` (claiming volunteer only) |
 | `OPTIONS` | `/claims` | CORS preflight (returns `204` with CORS headers) |
 | `OPTIONS` | `/claims/release` | CORS preflight (returns `204` with CORS headers) |
+| `OPTIONS` | `/claims/in-transit` | CORS preflight (returns `204` with CORS headers) |
+| `OPTIONS` | `/claims/deliver` | CORS preflight (returns `204` with CORS headers) |
 
 ## 6. CORS Configuration
 
@@ -104,8 +109,9 @@ Configure these routes pointing to `WinterAidClaimPickups` via Lambda proxy inte
 - `Access-Control-Allow-Headers`: `Content-Type,Authorization`
 - Note: Proxy integrations pass Lambda headers directly to the caller, so `OPTIONS`
   requests routed to Lambda return `204` with these headers automatically. Keep
-  `OPTIONS /claims` and `OPTIONS /claims/release` **unauthenticated** so browser
-  CORS preflights succeed.
+  `OPTIONS /claims`, `OPTIONS /claims/release`, `OPTIONS /claims/in-transit`,
+  and `OPTIONS /claims/deliver` **unauthenticated** so browser CORS preflights
+  succeed.
 
 ## 7. Build the Deployment Package Locally
 
@@ -126,6 +132,6 @@ Outputs `backend/dist/claim-pickups.zip` containing only:
 3. Create Lambda function `WinterAidClaimPickups` in `ap-south-1` using the settings in Section 1 and the role from Step 2.
 4. Upload `backend/dist/claim-pickups.zip`.
 5. Set environment variable `ALLOWED_ORIGIN` if restricting browser origins.
-6. In API Gateway (`9muoedwqe9`), add routes `GET /claims`, `POST /claims`, `POST /claims/release`, `OPTIONS /claims`, and `OPTIONS /claims/release` integrated with `WinterAidClaimPickups` (Lambda Proxy Integration).
-7. Enable CORS on API Gateway for `GET,POST,OPTIONS` and header `Content-Type`, then deploy the API stage.
-8. Verify with the live frontend Volunteer Pickups page (and `curl` against `/claims` and `/claims/release`).
+6. In API Gateway (`9muoedwqe9`), add routes `GET /claims`, `POST /claims`, `POST /claims/release`, `POST /claims/in-transit`, `POST /claims/deliver`, and unauthenticated `OPTIONS` routes for each path integrated with `WinterAidClaimPickups` (Lambda Proxy Integration).
+7. Enable CORS on API Gateway for `GET,POST,OPTIONS` and headers `Content-Type,Authorization` (required for authenticated requests carrying `Authorization: Bearer <ID token>`), then deploy the API stage.
+8. Verify with the live frontend Volunteer Pickups page (and authenticated requests against `GET /claims`, `POST /claims`, `POST /claims/release`, `POST /claims/in-transit`, and `POST /claims/deliver`).
