@@ -18,18 +18,24 @@ run with:
 node --import ./backend/tests/register.mjs --test backend/tests/commit-allocations.test.mjs
 ```
 
-## Phase 1 — Enable API Gateway CORS — PARTIALLY COMPLETE / VERIFICATION BLOCKED
+## Phase 1 — Enable API Gateway CORS — PARTIALLY COMPLETE (dev unblocked; production AWS-side)
 
-Lambda-side response CORS headers are implemented in repository source
-(commit and pickup handlers) but are not yet live: re-probes after the user
-reported CORS "completed" still show no `Access-Control-Allow-Origin` on any
-GET or OPTIONS response for `Origin: http://localhost:5173`, and live 409
-commit bodies still include the internal `error` field, proving the deployed
-WinterAidCommitAllocations build predates the pushed hardening. Remaining:
-deploy the stage with gateway CORS (or provide the exact allowed origin so
-probes can be repeated with it) and redeploy both Lambdas with current
-source. The verification snippet earlier in this file remains the acceptance
-check.
+Local browser use is unblocked without backend CORS: `vite.config.js` now
+proxies same-origin `/api/*` requests server-side to the WinterAid gateway for
+both `npm run dev` and `npm run preview`, and `.env` sets
+`VITE_API_BASE_URL=/api`. Verified through the preview server: `/api/requests`,
+`/api/inventory`, and `/api/allocations` returned live `success:true` payloads,
+and a proxied `POST /api/allocate` returned `success:true` — no cross-origin
+browser request occurs, so the "Failed to fetch" banners disappear locally.
+
+Production remains AWS-side and unchanged: direct gateway calls still need
+`Access-Control-Allow-Origin` (plus POST/`content-type` allowances) deployed on
+the stage, and every Lambda-authored response needs the allow-origin header
+(implemented in the repository's commit and pickup handlers; the other four
+handlers still need it before redeploy). Production builds read
+`VITE_API_BASE_URL` from `.env.production`, which is git-ignored like `.env`,
+so hosting environments must provide that variable (or an equivalent) at build
+time; `.env.example` documents both values.
 
 ## Phase 2 — POST /requests anomaly retest — COMPLETE
 
