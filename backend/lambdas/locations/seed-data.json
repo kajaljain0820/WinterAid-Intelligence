@@ -1,0 +1,30 @@
+{
+  "_note": "DEMO DATA ONLY — approximate representative Pune and PCMC locality coordinates, not verified shelter addresses.",
+  "centers": [
+    {
+      "centerId": "C101",
+      "name": "Shivajinagar Central Hub",
+      "locality": "Shivajinagar",
+      "city": "Pune",
+      "latitude": 18.5308,
+      "longitude": 73.8475,
+      "isDemoData": true,
+      "active": true
+    }
+  ],
+  "shelters": [
+    { "shelterId": "SH101", "name": "Shivajinagar Night Shelter", "locality": "Shivajinagar", "city": "Pune", "latitude": 18.5314, "longitude": 73.8446, "isDemoData": true, "active": true },
+    { "shelterId": "SH102", "name": "Deccan Relief Home", "locality": "Deccan Gymkhana", "city": "Pune", "latitude": 18.5167, "longitude": 73.8415, "isDemoData": true, "active": true },
+    { "shelterId": "SH103", "name": "Swargate Community Shelter", "locality": "Swargate", "city": "Pune", "latitude": 18.5018, "longitude": 73.8636, "isDemoData": true, "active": true },
+    { "shelterId": "SH104", "name": "Koregaon Park Care Center", "locality": "Koregaon Park", "city": "Pune", "latitude": 18.5362, "longitude": 73.8939, "isDemoData": true, "active": true },
+    { "shelterId": "SH105", "name": "Kothrud Winter Refuge", "locality": "Kothrud", "city": "Pune", "latitude": 18.5074, "longitude": 73.8077, "isDemoData": true, "active": true },
+    { "shelterId": "SH106", "name": "Aundh Transit Shelter", "locality": "Aundh", "city": "Pune", "latitude": 18.5590, "longitude": 73.8077, "isDemoData": true, "active": true },
+    { "shelterId": "SH107", "name": "Baner Seva Shelter", "locality": "Baner", "city": "Pune", "latitude": 18.5590, "longitude": 73.7868, "isDemoData": true, "active": true },
+    { "shelterId": "SH108", "name": "Kondhwa Support Home", "locality": "Kondhwa", "city": "Pune", "latitude": 18.4771, "longitude": 73.8907, "isDemoData": true, "active": true },
+    { "shelterId": "SH109", "name": "Hadapsar Relief Point", "locality": "Hadapsar", "city": "Pune", "latitude": 18.5089, "longitude": 73.9259, "isDemoData": true, "active": true },
+    { "shelterId": "SH110", "name": "Wakad Community Care", "locality": "Wakad", "city": "PCMC", "latitude": 18.5987, "longitude": 73.7610, "isDemoData": true, "active": true },
+    { "shelterId": "SH111", "name": "Pimpri Civic Shelter", "locality": "Pimpri", "city": "PCMC", "latitude": 18.6298, "longitude": 73.7997, "isDemoData": true, "active": true },
+    { "shelterId": "SH112", "name": "Chinchwad Winter Aid Home", "locality": "Chinchwad", "city": "PCMC", "latitude": 18.6298, "longitude": 73.7820, "isDemoData": true, "active": true },
+    { "shelterId": "SH113", "name": "Nigdi Pradhikaran Shelter", "locality": "Nigdi", "city": "PCMC", "latitude": 18.6517, "longitude": 73.7685, "isDemoData": true, "active": true }
+  ]
+}

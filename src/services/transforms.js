@@ -2,6 +2,8 @@
 // the dashboard components expect. No network or React code here, so these
 // are trivial to reason about and reuse.
 
+import { calculateDistanceKm, isValidCoordinates } from '../utils/geo';
+
 const RESOURCE_LABELS = {
   BLANKET: 'Blankets',
   BLANKETS: 'Blankets',
@@ -335,6 +337,180 @@ export function deriveStats(requestsPayload, inventoryPayload) {
       label: 'Active Centers',
       value: centerIds.length,
       delta: centerIds.length ? centerIds.join(' · ') : 'No centers reporting',
+    },
+  ];
+}
+
+const URGENCY_RANK = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
+};
+
+function toNumberOrNull(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+// GET /shelters payload -> normalized shelter metadata rows.
+export function normalizeShelters(payload) {
+  const rows = Array.isArray(payload?.shelters) ? payload.shelters : [];
+  return rows.map((row) => ({
+    shelterId: row.shelterId,
+    name: row.name || `Shelter ${row.shelterId}`,
+    locality: row.locality ?? '',
+    city: row.city ?? '',
+    latitude: toNumberOrNull(row.latitude),
+    longitude: toNumberOrNull(row.longitude),
+    isDemoData: Boolean(row.isDemoData),
+    active: row.active !== false,
+  }));
+}
+
+// GET /centers payload -> normalized collection center metadata rows.
+export function normalizeCenters(payload) {
+  const rows = Array.isArray(payload?.centers) ? payload.centers : [];
+  return rows
+    .map((row) => ({
+      centerId: row.centerId,
+      name: row.name || `Center ${row.centerId}`,
+      locality: row.locality ?? '',
+      city: row.city ?? '',
+      latitude: toNumberOrNull(row.latitude),
+      longitude: toNumberOrNull(row.longitude),
+      isDemoData: Boolean(row.isDemoData),
+      active: row.active !== false,
+    }))
+    .sort((a, b) => a.centerId.localeCompare(b.centerId));
+}
+
+// Joins shelter location metadata with live shelter request needs and computes
+// Haversine distance from the selected origin collection center.
+// Shelters missing valid coordinates remain visible with distanceKm: null
+// when the radius filter is "All", and are sorted after located shelters.
+export function buildNearbyShelters({
+  shelters,
+  requests,
+  originCenter,
+  maxDistanceKm = null,
+}) {
+  const needsByShelter = new Map();
+
+  for (const req of requests) {
+    const shelterId = req.shelterId;
+    if (!shelterId) continue;
+
+    if (!needsByShelter.has(shelterId)) {
+      needsByShelter.set(shelterId, {
+        openRequests: 0,
+        totalRequests: 0,
+        blanketsNeeded: 0,
+        jacketsNeeded: 0,
+        highestUrgency: null,
+        statuses: new Set(),
+      });
+    }
+
+    const entry = needsByShelter.get(shelterId);
+    entry.totalRequests += 1;
+    const statusUpper = String(req.status ?? '').toUpperCase();
+    entry.statuses.add(titleCase(req.status ?? 'Open'));
+
+    const isOpen = statusUpper === 'OPEN';
+    if (isOpen) {
+      entry.openRequests += 1;
+    }
+
+    const remaining = Math.max(0, (req.quantity ?? 0) - (req.allocatedQuantity ?? 0));
+    const itemUpper = String(req.resourceType ?? req.itemType ?? '').toUpperCase();
+    if (remaining > 0) {
+      if (itemUpper.startsWith('BLANKET')) entry.blanketsNeeded += remaining;
+      if (itemUpper.startsWith('JACKET')) entry.jacketsNeeded += remaining;
+    }
+
+    const urgencyUpper = String(req.urgency ?? '').toUpperCase();
+    const currentRank = URGENCY_RANK[entry.highestUrgency?.toUpperCase()] ?? 0;
+    if ((URGENCY_RANK[urgencyUpper] ?? 0) > currentRank) {
+      entry.highestUrgency = titleCase(urgencyUpper);
+    }
+  }
+
+  const originHasCoords = isValidCoordinates(originCenter);
+  const combined = shelters.map((shelter) => {
+    const distanceKm = originHasCoords
+      ? calculateDistanceKm(originCenter, shelter)
+      : null;
+    const needs = needsByShelter.get(shelter.shelterId) ?? {
+      openRequests: 0,
+      totalRequests: 0,
+      blanketsNeeded: 0,
+      jacketsNeeded: 0,
+      highestUrgency: null,
+      statuses: new Set(),
+    };
+
+    return {
+      ...shelter,
+      distanceKm,
+      hasLocation: isValidCoordinates(shelter),
+      openRequests: needs.openRequests,
+      totalRequests: needs.totalRequests,
+      blanketsNeeded: needs.blanketsNeeded,
+      jacketsNeeded: needs.jacketsNeeded,
+      highestUrgency: needs.highestUrgency,
+      statuses: Array.from(needs.statuses),
+    };
+  });
+
+  const filtered =
+    typeof maxDistanceKm === 'number'
+      ? combined.filter(
+          (row) => row.distanceKm !== null && row.distanceKm <= maxDistanceKm,
+        )
+      : combined;
+
+  return filtered.sort((a, b) => {
+    if (a.distanceKm === null && b.distanceKm === null) {
+      return a.shelterId.localeCompare(b.shelterId);
+    }
+    if (a.distanceKm === null) return 1;
+    if (b.distanceKm === null) return -1;
+    return a.distanceKm - b.distanceKm;
+  });
+}
+
+export function deriveNearbySummary({ allShelters, visibleShelters, originCenter, maxDistanceKm }) {
+  const locatedCount = allShelters.filter((s) => isValidCoordinates(s)).length;
+  const openNearby = visibleShelters.reduce((sum, s) => sum + s.openRequests, 0);
+  const unitsNeeded = visibleShelters.reduce(
+    (sum, s) => sum + s.blanketsNeeded + s.jacketsNeeded,
+    0,
+  );
+
+  return [
+    {
+      id: 'nearby-total',
+      label: 'Total Shelters',
+      value: allShelters.length,
+      delta: `${locatedCount} with coordinates`,
+    },
+    {
+      id: 'nearby-in-radius',
+      label: maxDistanceKm ? `Within ${maxDistanceKm} km` : 'Showing All',
+      value: visibleShelters.length,
+      delta: originCenter ? `From ${originCenter.centerId}` : 'No origin selected',
+    },
+    {
+      id: 'nearby-open-requests',
+      label: 'Open Requests Nearby',
+      value: openNearby,
+      delta: 'In current radius filter',
+    },
+    {
+      id: 'nearby-units-needed',
+      label: 'Remaining Units Needed',
+      value: unitsNeeded,
+      delta: 'Blankets + jackets',
     },
   ];
 }

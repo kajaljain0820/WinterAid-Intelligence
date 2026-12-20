@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DynamoDBLocationsReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:Scan"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/WinterAidShelters",
+        "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/WinterAidCenters"
+      ]
+    },
+    {
+      "Sid": "CloudWatchLogsWrite",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": [
+        "arn:aws:logs:ap-south-1:<ACCOUNT_ID>:log-group:/aws/lambda/WinterAidLocations",
+        "arn:aws:logs:ap-south-1:<ACCOUNT_ID>:log-group:/aws/lambda/WinterAidLocations:*"
+      ]
+    }
+  ]
+}

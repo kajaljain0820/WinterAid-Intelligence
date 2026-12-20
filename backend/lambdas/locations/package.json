@@ -1,0 +1,15 @@
+{
+  "name": "winteraid-locations",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WinterAidLocations read-only AWS Lambda handler for shelter and center geography.",
+  "main": "index.mjs",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1194.0",
+    "@aws-sdk/lib-dynamodb": "3.1194.0"
+  }
+}

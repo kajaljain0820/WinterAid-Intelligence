@@ -122,6 +122,18 @@ export function fetchClaims() {
   return request(ENDPOINTS.claims);
 }
 
+// GET /shelters -> { success, count, shelters: [...] }
+// Shelter location metadata (Pune/PCMC demo geography).
+export function fetchShelters() {
+  return request(ENDPOINTS.shelters);
+}
+
+// GET /centers -> { success, count, centers: [...] }
+// Collection center location metadata.
+export function fetchCenters() {
+  return request(ENDPOINTS.centers);
+}
+
 // POST /claims with { allocationId }; the backend derives volunteerId from
 // the verified Cognito JWT sub claim and writes the claim atomically.
 export function claimPickup(allocationId) {

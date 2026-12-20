@@ -7,6 +7,7 @@ import FairShareAllocationPage from './components/FairShareAllocationPage';
 import AllocationHistoryPage from './components/AllocationHistoryPage';
 import InventoryCentersPage from './components/InventoryCentersPage';
 import PickupClaimsPage from './components/PickupClaimsPage';
+import NearbySheltersPage from './components/NearbySheltersPage';
 import { LoginPage, SignupPage } from './components/AuthPages';
 import { useAuth } from './context/AuthContext';
 import useDashboardData from './hooks/useDashboardData';
@@ -80,6 +81,7 @@ function AuthenticatedDashboard() {
             />
           )}
           {activeView === 'shelter-requests' && <ShelterRequestsPage />}
+          {activeView === 'nearby' && <NearbySheltersPage />}
           {activeView === 'fairshare' && <FairShareAllocationPage />}
           {activeView === 'history' && <AllocationHistoryPage />}
           {activeView === 'inventory' && <InventoryCentersPage />}

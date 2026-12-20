@@ -272,6 +272,58 @@ longer active or has insufficient quantity.", "Only the claiming volunteer can
 release this pickup.") and retryable throttling; 500 for unexpected failures.
 No internal error details are returned.
 
+## GET /shelters
+
+Returns shelter location metadata from `WinterAidShelters`. Demo records are
+explicitly flagged with `isDemoData: true` (approximate representative
+Pune/PCMC localities, not verified shelter addresses).
+
+Response:
+
+```json
+{
+  "success": true,
+  "count": 13,
+  "shelters": [
+    {
+      "shelterId": "SH101",
+      "name": "Shivajinagar Night Shelter",
+      "locality": "Shivajinagar",
+      "city": "Pune",
+      "latitude": 18.5314,
+      "longitude": 73.8446,
+      "isDemoData": true,
+      "active": true
+    }
+  ]
+}
+```
+
+## GET /centers
+
+Returns collection center location metadata from `WinterAidCenters`.
+
+Response:
+
+```json
+{
+  "success": true,
+  "count": 1,
+  "centers": [
+    {
+      "centerId": "C101",
+      "name": "Shivajinagar Central Hub",
+      "locality": "Shivajinagar",
+      "city": "Pune",
+      "latitude": 18.5308,
+      "longitude": 73.8475,
+      "isDemoData": true,
+      "active": true
+    }
+  ]
+}
+```
+
 ## CORS
 
 Browser clients require `Access-Control-Allow-Origin`,
