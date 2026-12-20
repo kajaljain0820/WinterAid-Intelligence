@@ -228,6 +228,19 @@ export function deriveHistorySummary(rows) {
   ];
 }
 
+// GET /claims payload -> claim rows keyed by allocationId:
+// { allocationId, volunteerId, status, claimedAt, releasedAt }.
+export function normalizeClaims(payload) {
+  const rows = Array.isArray(payload?.claims) ? payload.claims : [];
+  return rows.map((row) => ({
+    allocationId: row.allocationId,
+    volunteerId: row.volunteerId ?? null,
+    status: titleCase(row.status ?? 'Claimed'),
+    claimedAt: row.claimedAt ?? null,
+    releasedAt: row.releasedAt ?? null,
+  }));
+}
+
 // Summary metrics for the Inventory Centers page, derived from the grouped
 // live inventory records: active centers, summed totalStock, summed reserved,
 // and summed available across every (center, itemType) record.

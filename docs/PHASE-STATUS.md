@@ -18,49 +18,18 @@ run with:
 node --import ./backend/tests/register.mjs --test backend/tests/commit-allocations.test.mjs
 ```
 
-## Phase 1 — Enable API Gateway CORS — NOT COMPLETE (AWS-side, pending)
+## Phase 1 — Enable API Gateway CORS — PARTIALLY COMPLETE / VERIFICATION BLOCKED
 
-Status at last measurement: every route (`/inventory`, `/requests`,
-`/allocate`, `/commit-allocations`, `/allocations`) responds to browser-origin
-requests and OPTIONS preflights without `Access-Control-Allow-Origin`,
-`Access-Control-Allow-Methods`, or `Access-Control-Allow-Headers`. Browser
-clients therefore cannot use any endpoint; all dashboard pages fall back to
-sample data or their error states.
-
-Required AWS-side change (console or CLI, then stage deployment):
-
-1. Enable CORS on each resource with:
-   - `Access-Control-Allow-Origin`: dev origin `http://localhost:5173`
-     (add the deployed dashboard origin; use `*` only if acceptable for
-     these credential-less endpoints).
-   - `Access-Control-Allow-Methods`: `GET,POST,OPTIONS`.
-   - `Access-Control-Allow-Headers`: `Content-Type`.
-2. Deploy the API to its stage; undeployed CORS changes have no effect.
-3. Add `Access-Control-Allow-Origin` to every Lambda-authored response
-   (success and error) because proxy integrations bypass method-response
-   header mapping. The commit Lambda currently returns only
-   `Content-Type: application/json`.
-
-Verification after deployment:
-
-```powershell
-$b='https://9muoedwqe9.execute-api.ap-south-1.amazonaws.com'
-foreach ($p in '/inventory','/requests','/allocate','/commit-allocations','/allocations') {
-  $o = Invoke-WebRequest -Uri ($b+$p) -Method Options -UseBasicParsing -Headers @{
-    Origin='http://localhost:5173'; 'Access-Control-Request-Method'='POST';
-    'Access-Control-Request-Headers'='content-type' }
-  "{0}: ACAO=[{1}] ACAM=[{2}] ACAH=[{3}]" -f $p,
-    $o.Headers['Access-Control-Allow-Origin'],
-    $o.Headers['Access-Control-Allow-Methods'],
-    $o.Headers['Access-Control-Allow-Headers']
-}
-(Invoke-WebRequest -Uri ($b+'/requests') -UseBasicParsing -Headers @{
-  Origin='http://localhost:5173' }).Headers['Access-Control-Allow-Origin']
-```
-
-Phase 1 is only complete when every OPTIONS response carries all three
-headers, GET responses carry the allow-origin header, and the dashboard shows
-its live-data state in a browser.
+Lambda-side response CORS headers are implemented in repository source
+(commit and pickup handlers) but are not yet live: re-probes after the user
+reported CORS "completed" still show no `Access-Control-Allow-Origin` on any
+GET or OPTIONS response for `Origin: http://localhost:5173`, and live 409
+commit bodies still include the internal `error` field, proving the deployed
+WinterAidCommitAllocations build predates the pushed hardening. Remaining:
+deploy the stage with gateway CORS (or provide the exact allowed origin so
+probes can be repeated with it) and redeploy both Lambdas with current
+source. The verification snippet earlier in this file remains the acceptance
+check.
 
 ## Phase 2 — POST /requests anomaly retest — COMPLETE
 
@@ -102,9 +71,54 @@ default). An automatic in-handler retry was deliberately not added; retry
 guidance is surfaced instead. Offline tests assert the expression string, the
 sanitized history field, both retryable statuses, and the response header.
 
-## Phase 6 — Live concurrency verification — PENDING (mutating; needs approval)
+## Phase 6 — Live concurrency verification — COMPLETE
 
-## Phase 7 — Volunteer pickup claiming — PENDING (net-new backend and page)
+Executed against the live backend with small deliberate fixtures; every
+invariant held:
+
+1. Single commit: committing the SH109 plan returned 200 with
+   `requestsReserved: 1`, `inventoryItemsUpdated: 1`,
+   `allocationRecordsCreated: 1`; SH109 became `ALLOCATED` with
+   `allocatedQuantity: 5`; C102 blankets moved available 25 → 20 and
+   reserved 55 → 60; history grew 8 → 9.
+2. Duplicate replay of the identical plan: HTTP 409 with request-condition
+   cancellations `[None, ConditionalCheckFailed, None]` and zero additional
+   effect on requests, inventory, or history.
+3. Concurrent race on one plan (two parallel commits): exactly one 200
+   (`requestsReserved: 2`) and one 409 with `[None, ConditionalCheckFailed,
+   ConditionalCheckFailed, None, None]`; SH111/SH112 both `ALLOCATED`;
+   inventory moved once (available 20 → 15, reserved 60 → 65); history
+   grew 9 → 11 (two records only).
+4. Forced rollback (crafted plan referencing nonexistent center C999 against
+   the OPEN SH113 request): HTTP 409 with `[ConditionalCheckFailed, None,
+   None]`; SH113 remained `OPEN`, history stayed at 11, and stock numbers were
+   unchanged — the whole transaction rolled back atomically.
+5. Arithmetic invariant: every inventory row satisfies
+   `totalStock = available + reserved` (100/0+100, 60/10+50, 80/15+65).
+
+Residual note: live 409 bodies still carry the internal `error` field and
+replays are conflicts rather than idempotent successes, confirming the
+deployed commit Lambda predates commit `d10bbd4`; those behaviors will flip
+to the improved contract once the function is redeployed.
+
+## Phase 7 — Volunteer pickup claiming — COMPLETE (code and offline tests; deploy pending)
+
+Added `backend/lambdas/claim-pickups/index.mjs` serving `POST /claims`,
+`POST /claims/release`, and `GET /claims`: claims are single DynamoDB
+transactions — a conditional Put on `WinterAidPickupClaims`
+(`attribute_not_exists(allocationId)`, first claim wins) plus a conditional
+Update on the allocation record (`RESERVED` → `PICKED_UP`, sets `pickedUpBy`);
+release restores `RESERVED` and removes `pickedUpBy` only for the claiming
+volunteer. Error taxonomy mirrors the commit Lambda (400 validation, 409
+contention with volunteer-specific messages, retryable throttling, 500
+generic) with no internal details exposed and CORS headers on every response.
+Eight offline tests cover validation, transaction structure, duplicate claim,
+unavailable allocation, release success, wrong-volunteer release, listing,
+and internal-error masking. Frontend adds the Volunteer Pickups page (nav
+item `pickups`), `usePickupClaims`, `fetchClaims`/`claimPickup`/
+`releasePickup` services, and claim normalization — live-data only, no sample
+fallback. Taking effect requires creating the claims table and routes in AWS
+and enabling CORS for them alongside Phase 1.
 
 ## Phase 8 — Contract documentation and test hardening — COMPLETE
 

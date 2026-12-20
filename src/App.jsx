@@ -6,6 +6,7 @@ import ShelterRequestsPage from './components/ShelterRequestsPage';
 import FairShareAllocationPage from './components/FairShareAllocationPage';
 import AllocationHistoryPage from './components/AllocationHistoryPage';
 import InventoryCentersPage from './components/InventoryCentersPage';
+import PickupClaimsPage from './components/PickupClaimsPage';
 import useDashboardData from './hooks/useDashboardData';
 import { NAV_ITEMS } from './data/dashboardData';
 
@@ -62,6 +63,7 @@ function App() {
           {activeView === 'fairshare' && <FairShareAllocationPage />}
           {activeView === 'history' && <AllocationHistoryPage />}
           {activeView === 'inventory' && <InventoryCentersPage />}
+          {activeView === 'pickups' && <PickupClaimsPage />}
         </main>
       </div>
     </div>

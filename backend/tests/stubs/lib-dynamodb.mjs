@@ -25,19 +25,34 @@ export class GetCommand {
   }
 }
 
+export class ScanCommand {
+  constructor(input) {
+    this.input = input;
+    this.name = 'ScanCommand';
+  }
+}
+
 const state = {
   sendImpl: async () => ({}),
   getImpl: async () => ({}),
+  scanImpl: async () => ({ Items: [] }),
   lastCommand: null,
   lastGetCommand: null,
+  lastScanCommand: null,
   sendCalls: 0,
   getCalls: 0,
+  scanCalls: 0,
 };
 
 export const DynamoDBDocumentClient = {
   from(_client) {
     return {
       send: async (command) => {
+        if (command instanceof ScanCommand) {
+          state.lastScanCommand = command;
+          state.scanCalls += 1;
+          return state.scanImpl(command);
+        }
         if (command instanceof GetCommand) {
           state.lastGetCommand = command;
           state.getCalls += 1;
@@ -59,13 +74,20 @@ export function __setGetBehavior(impl) {
   state.getImpl = impl;
 }
 
+export function __setScanBehavior(impl) {
+  state.scanImpl = impl;
+}
+
 export function __resetStub() {
   state.sendImpl = async () => ({});
   state.getImpl = async () => ({});
+  state.scanImpl = async () => ({ Items: [] });
   state.lastCommand = null;
   state.lastGetCommand = null;
+  state.lastScanCommand = null;
   state.sendCalls = 0;
   state.getCalls = 0;
+  state.scanCalls = 0;
 }
 
 export function __stubState() {

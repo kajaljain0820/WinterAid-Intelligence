@@ -196,6 +196,64 @@ Response:
 }
 ```
 
+## POST /claims
+
+Request:
+
+```json
+{ "allocationId": "22e00051-...", "volunteerId": "VOL-7" }
+```
+
+Effects (single DynamoDB transaction): a conditional Put on
+`WinterAidPickupClaims` (`attribute_not_exists(allocationId)`, first claim
+wins) plus a conditional Update on the allocation history record
+(`#status = :reserved` → `PICKED_UP`, sets `pickedUpBy`).
+
+Success response:
+
+```json
+{
+  "success": true,
+  "message": "Pickup claimed successfully",
+  "allocationId": "22e00051-...",
+  "volunteerId": "VOL-7"
+}
+```
+
+## POST /claims/release
+
+Request body is identical to POST /claims. Effects (single transaction): the
+claim record is marked `RELEASED` only when its `volunteerId` and `CLAIMED`
+status match, and the allocation record returns to `RESERVED` with
+`pickedUpBy` removed. Success response uses
+`"message": "Pickup released successfully"`.
+
+## GET /claims
+
+Response:
+
+```json
+{
+  "success": true,
+  "count": 1,
+  "claims": [
+    {
+      "allocationId": "22e00051-...",
+      "volunteerId": "VOL-7",
+      "status": "CLAIMED",
+      "claimedAt": "2026-12-20T07:00:00.000Z"
+    }
+  ]
+}
+```
+
+Pickup error taxonomy mirrors the commit Lambda: 400 for missing
+`allocationId`/`volunteerId` or malformed JSON; 409 for contention with
+specific messages ("Pickup already claimed by another volunteer.",
+"Pickup is not available to claim.", "Only the claiming volunteer can
+release this pickup.") and retryable throttling; 500 for unexpected failures.
+No internal error details are returned.
+
 ## CORS
 
 Browser clients require `Access-Control-Allow-Origin`,

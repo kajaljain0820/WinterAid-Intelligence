@@ -10,6 +10,7 @@ export const NAV_ITEMS = [
   { id: 'shelter-requests', label: 'Shelter Requests', icon: 'inbox' },
   { id: 'fairshare', label: 'FairShare Allocation', icon: 'scale' },
   { id: 'inventory', label: 'Inventory Centers', icon: 'box' },
+  { id: 'pickups', label: 'Volunteer Pickups', icon: 'hand' },
   { id: 'history', label: 'Allocation History', icon: 'clock' },
 ];
 
