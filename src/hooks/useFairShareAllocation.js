@@ -35,6 +35,9 @@ export default function useFairShareAllocation() {
   const [committed, setCommitted] = useState(false);
   const [commitMessage, setCommitMessage] = useState(null);
   const [commitError, setCommitError] = useState(null);
+  // Client-generated idempotency key, one per generated plan. Retries of the
+  // same plan reuse it so the backend can recognize and answer the replay.
+  const [commitId, setCommitId] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,12 +60,14 @@ export default function useFairShareAllocation() {
         setRawAllocations(Array.isArray(payload?.allocations) ? payload.allocations : []);
         setSummary(derivePlanSummary(payload, allocations));
         setError(null);
+        setCommitId(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
       } catch (err) {
         if (cancelled) return;
         setPlan(EMPTY_PLAN);
         setRawAllocations([]);
         setSummary([]);
         setError(err.message);
+        setCommitId(null);
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -91,7 +96,7 @@ export default function useFairShareAllocation() {
     setCommitMessage(null);
 
     try {
-      const payload = await commitAllocations(rawAllocations);
+      const payload = await commitAllocations(rawAllocations, commitId);
 
       // Only the backend response confirms that inventory was reserved.
       setCommitMessage(
@@ -105,7 +110,7 @@ export default function useFairShareAllocation() {
     } finally {
       setIsCommitting(false);
     }
-  }, [rawAllocations, isCommitting, committed]);
+  }, [rawAllocations, isCommitting, committed, commitId]);
 
   // Eligibility for the commit action: a non-empty plan whose every
   // allocation is fully fulfilled (backend-reported requested === allocated,

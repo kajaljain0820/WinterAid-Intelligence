@@ -15,6 +15,7 @@ import { handler } from '../lambdas/commit-allocations/index.mjs';
 import {
   __resetStub,
   __setSendBehavior,
+  __setGetBehavior,
   __stubState,
 } from './stubs/lib-dynamodb.mjs';
 
@@ -232,7 +233,9 @@ test('successful simulated transaction returns 200 with captured command structu
   reset();
   __setSendBehavior(async () => ({ Attributes: {} }));
 
-  const { statusCode, body } = await call(requestBody(baseAllocation));
+  const result = await handler(event(requestBody(baseAllocation)));
+  const statusCode = result.statusCode;
+  const body = JSON.parse(result.body);
 
   assert.equal(statusCode, 200);
   assert.equal(body.success, true);
@@ -280,6 +283,10 @@ test('successful simulated transaction returns 200 with captured command structu
     (item) => item.Update.Key.centerId === 'C101',
   );
   assert.equal(inventoryC101.Update.ConditionExpression, 'available >= :qty');
+  assert.equal(
+    inventoryC101.Update.UpdateExpression,
+    'SET available = available - :qty, reserved = if_not_exists(reserved, 0) + :qty, updatedAt = :now',
+  );
   assert.equal(inventoryC101.Update.ExpressionAttributeValues[':qty'], 20);
   const inventoryC102 = inventoryUpdates.find(
     (item) => item.Update.Key.centerId === 'C102',
@@ -299,7 +306,11 @@ test('successful simulated transaction returns 200 with captured command structu
   );
 
   // History records: one per center assignment, RESERVED, unique ids, shared
-  // timestamp, and quantities matching the plan's assignments.
+  // timestamp, and quantities matching the plan's assignments. Each Put is
+  // guarded by attribute_not_exists on its fresh allocationId.
+  assert.ok(historyPuts.every(
+    (item) => item.Put.ConditionExpression === 'attribute_not_exists(allocationId)',
+  ));
   const historyRecords = historyPuts.map((item) => item.Put.Item);
   assert.deepEqual(
     historyRecords.map((record) => record.centerId).sort(),
@@ -321,4 +332,151 @@ test('successful simulated transaction returns 200 with captured command structu
     historyRecords.map((record) => [record.centerId, record.quantity]),
   );
   assert.deepEqual(quantityByCenter, { C101: 20, C102: 10 });
+
+  // No idempotency marker is written when the client omits commitId.
+  const markers = items.filter(
+    (item) => item.Put?.Item?.allocationId?.startsWith?.('COMMIT#'),
+  );
+  assert.equal(markers.length, 0);
+
+  // Lambda-authored responses carry the CORS header required by proxy
+  // integrations.
+  assert.equal(result.headers['Access-Control-Allow-Origin'], '*');
+});
+
+test('empty string body behaves as an absent body and returns 400', async () => {
+  reset();
+  const { statusCode, body } = await call('');
+  assert.equal(statusCode, 400);
+  assert.equal(body.message, 'A valid allocation plan is required');
+  assert.equal(__stubState().sendCalls, 0);
+});
+
+test('exactly 100 transaction operations succeed', async () => {
+  reset();
+  // 47 single-assignment allocations on C101 plus one two-center allocation
+  // on C102/C103 gives inventory=3, requests=48, history=49: exactly 100.
+  const singles = Array.from({ length: 47 }, (_, index) => ({
+    requestId: `REQ-${index}`,
+    shelterId: `SH-${index}`,
+    itemType: 'BLANKET',
+    requested: 5,
+    allocated: 5,
+    assignedCenters: [{ centerId: 'C101', quantity: 5 }],
+  }));
+  const double = {
+    requestId: 'REQ-DOUBLE',
+    shelterId: 'SH-DOUBLE',
+    itemType: 'BLANKET',
+    requested: 8,
+    allocated: 8,
+    assignedCenters: [
+      { centerId: 'C102', quantity: 3 },
+      { centerId: 'C103', quantity: 5 },
+    ],
+  };
+  const { statusCode } = await call(requestBody(...singles, double));
+  assert.equal(statusCode, 200);
+  const items = __stubState().lastCommand.input.TransactItems;
+  assert.equal(items.length, 100);
+  assert.equal(__stubState().sendCalls, 1);
+});
+
+test('missing priorityScore is sanitized to null in history records', async () => {
+  reset();
+  const { statusCode } = await call(requestBody({
+    ...baseAllocation,
+    priorityScore: undefined,
+  }));
+  assert.equal(statusCode, 200);
+  const historyRecords = __stubState()
+    .lastCommand.input.TransactItems.filter((item) => item.Put?.TableName === 'WinterAidAllocations')
+    .map((item) => item.Put.Item);
+  assert.equal(historyRecords.length, 2);
+  for (const record of historyRecords) {
+    assert.equal(record.priorityScore, null);
+  }
+});
+
+test('TransactionConflictException returns retryable 409', async () => {
+  reset();
+  __setSendBehavior(async () => {
+    const error = new Error('conflict');
+    error.name = 'TransactionConflictException';
+    throw error;
+  });
+  const { statusCode, body } = await call(requestBody(baseAllocation));
+  assert.equal(statusCode, 409);
+  assert.equal(body.message, 'Reservation conflict or throttling. Retry the same commit.');
+  assert.equal(body.error, undefined);
+});
+
+test('ThrottlingException returns retryable 409', async () => {
+  reset();
+  __setSendBehavior(async () => {
+    const error = new Error('throttled');
+    error.name = 'ThrottlingException';
+    throw error;
+  });
+  const { statusCode, body } = await call(requestBody(baseAllocation));
+  assert.equal(statusCode, 409);
+  assert.equal(body.message, 'Reservation conflict or throttling. Retry the same commit.');
+  assert.equal(body.error, undefined);
+});
+
+test('commitId marker is written and replays answer idempotently', async () => {
+  reset();
+  const commitId = 'commit-abc';
+
+  // First send: a cancellation caused solely by the marker's conditional
+  // check, with every other transaction item reporting success.
+  const cancellation = new Error('transaction canceled');
+  cancellation.name = 'TransactionCanceledException';
+  cancellation.CancellationReasons = [
+    { reason: 'None' }, { reason: 'None' }, { reason: 'None' },
+    { reason: 'None' }, { reason: 'None' }, { reason: 'ConditionalCheckFailed' },
+  ];
+  __setSendBehavior(async () => {
+    throw cancellation;
+  });
+  __setGetBehavior(async () => ({
+    Item: {
+      requestsReserved: 1,
+      inventoryItemsUpdated: 2,
+      allocationRecordsCreated: 2,
+    },
+  }));
+
+  const raw = JSON.stringify({ allocations: [baseAllocation], commitId });
+  const result = await handler(event(raw));
+  const body = JSON.parse(result.body);
+
+  // Base plan is 5 items (2 inventory + 1 request + 2 history); the marker is
+  // the sixth and last transaction item.
+  const items = __stubState().lastCommand.input.TransactItems;
+  assert.equal(items.length, 6);
+  const marker = items[5];
+  assert.equal(marker.Put.TableName, 'WinterAidAllocations');
+  assert.equal(marker.Put.Item.allocationId, 'COMMIT#commit-abc');
+  assert.equal(marker.Put.Item.status, 'COMMITTED');
+  assert.equal(marker.Put.Item.requestsReserved, 1);
+  assert.equal(marker.Put.Item.inventoryItemsUpdated, 2);
+  assert.equal(marker.Put.Item.allocationRecordsCreated, 2);
+  assert.equal(marker.Put.ConditionExpression, 'attribute_not_exists(allocationId)');
+
+  // The replay is recognized via the marker lookup and answered idempotently.
+  assert.equal(result.statusCode, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.message, 'Resources already reserved');
+  assert.equal(body.requestsReserved, 1);
+  assert.equal(body.inventoryItemsUpdated, 2);
+  assert.equal(body.allocationRecordsCreated, 2);
+  assert.equal(body.replay, true);
+  assert.equal(result.headers['Access-Control-Allow-Origin'], '*');
+
+  assert.equal(__stubState().getCalls, 1);
+  assert.equal(
+    __stubState().lastGetCommand.input.Key.allocationId,
+    'COMMIT#commit-abc',
+  );
 });

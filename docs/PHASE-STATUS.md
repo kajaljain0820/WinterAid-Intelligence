@@ -64,15 +64,40 @@ its live-data state in a browser.
 
 ## Phase 2 — POST /requests anomaly retest — PENDING (AWS-side)
 
-## Phase 3 — Commit idempotency (`{ allocations, commitId }`) — PENDING
+## Phase 3 — Commit idempotency — COMPLETE (code and tests; Lambda redeploy pending)
+
+Implemented in `backend/lambdas/commit-allocations/index.mjs` and the
+frontend: the FairShare hook generates one `commitId` per plan and sends
+`{ allocations, commitId }`; the Lambda writes a `COMMIT#<commitId>` marker
+inside the same transaction under `attribute_not_exists`, and a replay whose
+cancellation is caused solely by the marker is answered with the stored
+counts as HTTP 200 (`"Resources already reserved"`, `"replay": true`).
+Older clients omitting `commitId` keep the legacy behavior exactly. Covered
+by the offline suite (marker structure plus replay test). Taking effect in
+AWS requires redeploying the WinterAidCommitAllocations function.
 
 ## Phase 4 — Partial-allocation remainder handling — PENDING
 
-## Phase 5 — Commit Lambda reliability fixes (reserved default,
-priorityScore sanitization, retryable classification) — PENDING
+## Phase 5 — Commit Lambda reliability fixes — COMPLETE (code and tests; Lambda redeploy pending)
+
+Applied: `if_not_exists(reserved, 0)` in the inventory update expression,
+`priorityScore` sanitized to `null` when missing, retryable classification
+(`TransactionConflictException`, `ThrottlingException`, throughput and
+request-limit errors) returning 409 with a retry-the-same-commit message, and
+CORS headers on every Lambda-authored response (`ALLOWED_ORIGIN` env, `*`
+default). An automatic in-handler retry was deliberately not added; retry
+guidance is surfaced instead. Offline tests assert the expression string, the
+sanitized history field, both retryable statuses, and the response header.
 
 ## Phase 6 — Live concurrency verification — PENDING (mutating; needs approval)
 
 ## Phase 7 — Volunteer pickup claiming — PENDING (net-new backend and page)
 
-## Phase 8 — API contract documentation and optional test hardening — PENDING
+## Phase 8 — Contract documentation and test hardening — COMPLETE
+
+`backend/CONTRACT.md` records every route's request/response JSON, the
+commit envelope including `commitId`, the 400/409/500 taxonomy, and the CORS
+requirements. The offline suite now also covers the empty-string body, the
+exactly-100-operation boundary (succeeds), missing-`priorityScore`
+sanitization, the inventory update expression, the history Put condition, the
+marker-free legacy path, and response CORS headers.

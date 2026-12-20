@@ -101,14 +101,15 @@ export function generateAllocationPlan() {
   return request(ENDPOINTS.allocate, { method: 'POST', body: {} });
 }
 
-// POST /commit-allocations with the raw allocations array from POST /allocate,
-// wrapped in the { allocations } envelope the backend handler expects
-// (it reads body.allocations). The allocation objects themselves are sent
-// verbatim — never the display-normalized rows produced by
+// POST /commit-allocations with the raw allocations array from POST /allocate
+// wrapped in the { allocations } envelope the backend handler expects (it
+// reads body.allocations), plus a client-generated commitId enabling
+// idempotent replays. The allocation objects themselves are sent verbatim —
+// never the display-normalized rows produced by
 // transforms.normalizeAllocations.
-export function commitAllocations(allocations) {
+export function commitAllocations(allocations, commitId) {
   return request(ENDPOINTS.commitAllocations, {
     method: 'POST',
-    body: { allocations },
+    body: commitId ? { allocations, commitId } : { allocations },
   });
 }
