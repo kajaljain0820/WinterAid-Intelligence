@@ -1,0 +1,45 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DynamoDBPickupClaimsAccess",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:Scan"
+      ],
+      "Resource": "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/WinterAidPickupClaims"
+    },
+    {
+      "Sid": "DynamoDBAllocationsAccess",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:UpdateItem"
+      ],
+      "Resource": "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/WinterAidAllocations"
+    },
+    {
+      "Sid": "DynamoDBShelterRequestsCheck",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:ConditionCheckItem"
+      ],
+      "Resource": "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/WinterAidShelterRequests"
+    },
+    {
+      "Sid": "CloudWatchLogsWrite",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": [
+        "arn:aws:logs:ap-south-1:<ACCOUNT_ID>:log-group:/aws/lambda/WinterAidClaimPickups",
+        "arn:aws:logs:ap-south-1:<ACCOUNT_ID>:log-group:/aws/lambda/WinterAidClaimPickups:*"
+      ]
+    }
+  ]
+}

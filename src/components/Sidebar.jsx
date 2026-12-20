@@ -1,7 +1,7 @@
 import Icon from './Icons';
 import { NAV_ITEMS } from '../data/dashboardData';
 
-export default function Sidebar({ activeView, onNavigate, open, onClose }) {
+export default function Sidebar({ activeView, onNavigate, open, onClose, onLogout }) {
   return (
     <>
       {open && (
@@ -44,6 +44,15 @@ export default function Sidebar({ activeView, onNavigate, open, onClose }) {
         <div className="wa-sidebar__footer">
           <p className="wa-sidebar__footer-title">Operations Console</p>
           <p className="wa-sidebar__footer-text">Winter response season 2025</p>
+          {onLogout && (
+            <button
+              type="button"
+              className="wa-sidebar__logout"
+              onClick={onLogout}
+            >
+              Log out
+            </button>
+          )}
         </div>
       </aside>
     </>

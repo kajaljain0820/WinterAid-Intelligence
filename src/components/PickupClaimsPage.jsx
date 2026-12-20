@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import Badge from './Badge';
 import usePickupClaims from '../hooks/usePickupClaims';
+import { useAuth } from '../context/AuthContext';
 
 const STATUS_KIND = {
   reserved: 'pending',
@@ -24,7 +24,14 @@ function formatTimestamp(value) {
   return Number.isNaN(time) ? value : new Date(time).toLocaleString();
 }
 
+function formatClaimOwner(volunteerId, currentSub) {
+  if (!volunteerId) return '—';
+  if (currentSub && volunteerId === currentSub) return 'You';
+  return volunteerId.length > 12 ? `${volunteerId.slice(0, 8)}…` : volunteerId;
+}
+
 export default function PickupClaimsPage() {
+  const { user } = useAuth();
   const {
     records,
     claims,
@@ -38,21 +45,20 @@ export default function PickupClaimsPage() {
     refresh,
   } = usePickupClaims();
 
-  const [volunteerId, setVolunteerId] = useState('');
+  const currentSub = user?.sub ?? null;
 
   const claimByAllocation = new Map(
     claims.map((entry) => [entry.allocationId, entry]),
   );
 
-  const canAct =
-    volunteerId.trim().length > 0 && !isActing && !isLoading && !error;
+  const canAct = Boolean(currentSub) && !isActing && !isLoading && !error;
 
   const handleClaim = async (allocationId) => {
-    await claim(allocationId, volunteerId.trim().toUpperCase());
+    await claim(allocationId);
   };
 
   const handleRelease = async (allocationId) => {
-    await release(allocationId, volunteerId.trim().toUpperCase());
+    await release(allocationId);
   };
 
   return (
@@ -61,9 +67,9 @@ export default function PickupClaimsPage() {
         <div>
           <h1 className="wa-hero__title">Volunteer Pickups</h1>
           <p className="wa-hero__subtitle">
-            Committed WinterAid deliveries ready for volunteer pickup. Claiming a
-            bundle reserves it for one volunteer; only that volunteer can
-            release it back for someone else to take.
+            Committed WinterAid deliveries ready for volunteer pickup. Claims are
+            tied to your authenticated account — only the claiming volunteer can
+            release a bundle back for someone else to take.
           </p>
         </div>
         <span className="wa-hero__badge">
@@ -96,7 +102,9 @@ export default function PickupClaimsPage() {
 
       {!isLoading && !error && (
         <p className="wa-status wa-status--live" role="status">
-          Showing live delivery and claim data from the WinterAid AWS backend.
+          Signed in as{' '}
+          <strong>{user?.name || user?.email || 'Authenticated volunteer'}</strong>
+          . Showing live delivery and claim data from the WinterAid AWS backend.
         </p>
       )}
 
@@ -125,20 +133,6 @@ export default function PickupClaimsPage() {
             </span>
           </header>
 
-          <div className="wa-form">
-            <label className="wa-form__field">
-              <span className="wa-form__label">Your volunteer ID</span>
-              <input
-                className="wa-form__input wa-mono"
-                type="text"
-                value={volunteerId}
-                onChange={(event) => setVolunteerId(event.target.value)}
-                placeholder="VOL-1"
-                autoComplete="off"
-              />
-            </label>
-          </div>
-
           <div className="wa-table-wrap">
             <table className="wa-table">
               <thead>
@@ -159,6 +153,10 @@ export default function PickupClaimsPage() {
                   const isClaimed = Boolean(
                     claimEntry && claimEntry.status === 'Claimed',
                   );
+                  // Ownership strictly uses Cognito sub — never email.
+                  const isOwner = Boolean(
+                    isClaimed && currentSub && claimEntry.volunteerId === currentSub,
+                  );
                   const statusText = displayStatus(record, claimEntry);
                   return (
                     <tr key={record.allocationId}>
@@ -172,20 +170,34 @@ export default function PickupClaimsPage() {
                           kind={STATUS_KIND[statusText.toLowerCase()] ?? 'pending'}
                         />
                       </td>
-                      <td className="wa-mono">
-                        {claimEntry?.volunteerId ?? '—'}
+                      <td
+                        className="wa-mono"
+                        title={claimEntry?.volunteerId ?? undefined}
+                      >
+                        {formatClaimOwner(claimEntry?.volunteerId, currentSub)}
                       </td>
                       <td>{formatTimestamp(claimEntry?.claimedAt)}</td>
                       <td>
                         {isClaimed ? (
-                          <button
-                            className="wa-btn"
-                            type="button"
-                            disabled={!canAct}
-                            onClick={() => handleRelease(record.allocationId)}
-                          >
-                            Release
-                          </button>
+                          isOwner ? (
+                            <button
+                              className="wa-btn"
+                              type="button"
+                              disabled={!canAct}
+                              onClick={() => handleRelease(record.allocationId)}
+                            >
+                              Release
+                            </button>
+                          ) : (
+                            <button
+                              className="wa-btn wa-btn--secondary"
+                              type="button"
+                              disabled
+                              title="Only the volunteer who claimed this bundle can release it."
+                            >
+                              Claimed
+                            </button>
+                          )
                         ) : (
                           <button
                             className="wa-btn"

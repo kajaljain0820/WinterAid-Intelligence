@@ -198,16 +198,26 @@ Response:
 
 ## POST /claims
 
+Requires a verified Cognito JWT (`Authorization: Bearer <token>`). The Lambda
+derives `volunteerId` strictly from the verified JWT `sub` claim
+(`requestContext.authorizer.jwt.claims.sub` on HTTP API v2 or
+`requestContext.authorizer.claims.sub` on REST API v1) and ignores any
+client-supplied `volunteerId`.
+
 Request:
 
 ```json
-{ "allocationId": "22e00051-...", "volunteerId": "VOL-7" }
+{ "allocationId": "22e00051-..." }
 ```
 
 Effects (single DynamoDB transaction): a conditional Put on
-`WinterAidPickupClaims` (`attribute_not_exists(allocationId)`, first claim
-wins) plus a conditional Update on the allocation history record
-(`#status = :reserved` → `PICKED_UP`, sets `pickedUpBy`).
+`WinterAidPickupClaims` (`attribute_not_exists(allocationId) OR #status = :released`),
+a conditional Update on the allocation history record (`#status = :reserved` and
+matching `requestId`/`shelterId`/`itemType`/`quantity` → `PICKED_UP`, sets
+`pickedUpBy` to JWT `sub`), and a `ConditionCheck` on
+`WinterAidShelterRequests` (`ALLOCATED`/`PARTIALLY_ALLOCATED`, matching
+`shelterId`/`itemType`, `quantity >= allocation.quantity`, and
+`allocatedQuantity <= quantity`).
 
 Success response:
 
@@ -216,19 +226,26 @@ Success response:
   "success": true,
   "message": "Pickup claimed successfully",
   "allocationId": "22e00051-...",
-  "volunteerId": "VOL-7"
+  "volunteerId": "<cognito-sub>"
 }
 ```
 
 ## POST /claims/release
 
-Request body is identical to POST /claims. Effects (single transaction): the
-claim record is marked `RELEASED` only when its `volunteerId` and `CLAIMED`
-status match, and the allocation record returns to `RESERVED` with
-`pickedUpBy` removed. Success response uses
+Requires a verified Cognito JWT (`Authorization: Bearer <token>`). Request
+body is identical to `POST /claims`. Effects (single transaction): the claim
+record is marked `RELEASED` only when its `volunteerId` matches the caller's
+verified JWT `sub` and `CLAIMED` status holds, and the allocation record returns
+to `RESERVED` with `pickedUpBy` removed. Success response uses
 `"message": "Pickup released successfully"`.
 
 ## GET /claims
+
+Requires a verified Cognito JWT (`Authorization: Bearer <token>`). Returns all
+claim records using an explicit non-personal projection (`allocationId`,
+`volunteerId` = opaque Cognito `sub`, `status`, `claimedAt`, optional
+`releasedAt`) so authenticated volunteers can distinguish available vs claimed
+bundles without exposing personal information (email, name, phone).
 
 Response:
 
@@ -239,7 +256,7 @@ Response:
   "claims": [
     {
       "allocationId": "22e00051-...",
-      "volunteerId": "VOL-7",
+      "volunteerId": "<cognito-sub>",
       "status": "CLAIMED",
       "claimedAt": "2026-12-20T07:00:00.000Z"
     }
@@ -247,10 +264,11 @@ Response:
 }
 ```
 
-Pickup error taxonomy mirrors the commit Lambda: 400 for missing
-`allocationId`/`volunteerId` or malformed JSON; 409 for contention with
-specific messages ("Pickup already claimed by another volunteer.",
-"Pickup is not available to claim.", "Only the claiming volunteer can
+Pickup error taxonomy mirrors the commit Lambda: 401 when verified JWT `sub` is
+missing; 400 for missing `allocationId` or malformed JSON; 409 for contention
+with specific messages ("Pickup already claimed by another volunteer.",
+"Pickup is not available to claim.", "The underlying shelter request is no
+longer active or has insufficient quantity.", "Only the claiming volunteer can
 release this pickup.") and retryable throttling; 500 for unexpected failures.
 No internal error details are returned.
 
@@ -258,7 +276,8 @@ No internal error details are returned.
 
 Browser clients require `Access-Control-Allow-Origin`,
 `Access-Control-Allow-Methods: GET,POST,OPTIONS`, and
-`Access-Control-Allow-Headers: Content-Type` on every route, plus the allow
--origin header on every Lambda-authored response (proxy integrations bypass
-method-response mapping). Gateway CORS enablement and stage deployment remain
-pending AWS-side changes; see `docs/PHASE-STATUS.md`.
+`Access-Control-Allow-Headers: Content-Type,Authorization` on every route, plus
+the allow-origin header on every Lambda-authored response (proxy integrations
+bypass method-response mapping). `OPTIONS` preflight routes must remain
+unauthenticated. Gateway CORS enablement and stage deployment remain pending
+AWS-side changes; see `docs/PHASE-STATUS.md`.

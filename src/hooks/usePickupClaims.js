@@ -76,17 +76,21 @@ export default function usePickupClaims() {
   }
 
   const claim = useCallback(
-    async (allocationId, volunteerId) => {
+    async (allocationId) => {
       setIsActing(true);
       setActionError(null);
       setActionMessage(null);
       try {
-        const payload = await claimPickup({ allocationId, volunteerId });
+        const payload = await claimPickup(allocationId);
         setActionMessage(payload?.message ?? 'Pickup claimed successfully.');
         await reloadAfterAction();
         return true;
       } catch (err) {
-        setActionError(err.message);
+        setActionError(
+          err?.status === 409
+            ? 'Sorry! This bundle was just claimed by another volunteer. Please refresh the list and choose another available bundle.'
+            : err.message,
+        );
         return false;
       } finally {
         setIsActing(false);
@@ -96,12 +100,12 @@ export default function usePickupClaims() {
   );
 
   const release = useCallback(
-    async (allocationId, volunteerId) => {
+    async (allocationId) => {
       setIsActing(true);
       setActionError(null);
       setActionMessage(null);
       try {
-        const payload = await releasePickup({ allocationId, volunteerId });
+        const payload = await releasePickup(allocationId);
         setActionMessage(payload?.message ?? 'Pickup released successfully.');
         await reloadAfterAction();
         return true;

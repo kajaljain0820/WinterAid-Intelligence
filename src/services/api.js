@@ -10,6 +10,15 @@ import {
   ENDPOINTS,
 } from '../config/apiConfig';
 
+let authHandlers = {
+  getToken: null,
+  onUnauthorized: null,
+};
+
+export function setAuthHandlers({ getToken = null, onUnauthorized = null } = {}) {
+  authHandlers = { getToken, onUnauthorized };
+}
+
 export class ApiError extends Error {
   constructor(message, { status, endpoint } = {}) {
     super(message);
@@ -27,6 +36,7 @@ async function request(endpoint, { method = 'GET', body } = {}) {
     );
   }
 
+  const token = authHandlers.getToken ? await authHandlers.getToken() : null;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
 
@@ -36,10 +46,28 @@ async function request(endpoint, { method = 'GET', body } = {}) {
       headers: {
         Accept: 'application/json',
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(token && { Authorization: `Bearer ${token}` }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
       signal: controller.signal,
     });
+
+    if (response.status === 401) {
+      if (authHandlers.onUnauthorized) {
+        authHandlers.onUnauthorized();
+      }
+      throw new ApiError(
+        'Your session has expired. Please sign in again.',
+        { status: 401, endpoint },
+      );
+    }
+
+    if (response.status === 403) {
+      throw new ApiError(
+        'You do not have permission to perform this action.',
+        { status: 403, endpoint },
+      );
+    }
 
     if (!response.ok) {
       throw new ApiError(
@@ -94,16 +122,19 @@ export function fetchClaims() {
   return request(ENDPOINTS.claims);
 }
 
-// POST /claims with { allocationId, volunteerId }; first claim wins because
-// the backend writes the claim conditionally inside a transaction.
-export function claimPickup(payload) {
-  return request(ENDPOINTS.claims, { method: 'POST', body: payload });
+// POST /claims with { allocationId }; the backend derives volunteerId from
+// the verified Cognito JWT sub claim and writes the claim atomically.
+export function claimPickup(allocationId) {
+  return request(ENDPOINTS.claims, { method: 'POST', body: { allocationId } });
 }
 
-// POST /claims/release with { allocationId, volunteerId }; only the claiming
-// volunteer can release a pickup.
-export function releasePickup(payload) {
-  return request(ENDPOINTS.claimsRelease, { method: 'POST', body: payload });
+// POST /claims/release with { allocationId }; only the authenticated claiming
+// volunteer (matching JWT sub) can release a pickup.
+export function releasePickup(allocationId) {
+  return request(ENDPOINTS.claimsRelease, {
+    method: 'POST',
+    body: { allocationId },
+  });
 }
 
 // POST /requests with the confirmed body shape:
