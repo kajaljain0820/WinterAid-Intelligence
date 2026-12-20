@@ -62,7 +62,20 @@ Phase 1 is only complete when every OPTIONS response carries all three
 headers, GET responses carry the allow-origin header, and the dashboard shows
 its live-data state in a browser.
 
-## Phase 2 — POST /requests anomaly retest — PENDING (AWS-side)
+## Phase 2 — POST /requests anomaly retest — COMPLETE
+
+Retest executed against the live backend. A single creation POST
+(`SH109`, `BLANKET`, quantity 5, people in need 8, urgency `LOW`) returned
+HTTP 201 with the correct envelope
+(`{ success: true, message: "Shelter request created successfully", request }
+`, the request object carrying a server-generated `requestId`, `status:
+"OPEN"`, and `createdAt`). `GET /requests` immediately showed count 8 with
+the new row present and `OPEN`; `POST /allocate` (plan generation only, no
+state change) then ranked exactly that request — `totalRequests: 1`,
+`FULFILLED`, assigned `C102` quantity 5, priorityScore 45. The earlier
+inventory-shaped response is therefore no longer reproducible; the route,
+status, and contract are recorded in `backend/CONTRACT.md`. The frontend
+service layer accepts 2xx responses, so no client change is required.
 
 ## Phase 3 — Commit idempotency — COMPLETE (code and tests; Lambda redeploy pending)
 
