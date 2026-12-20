@@ -1,5 +1,7 @@
 # WinterAid Intelligence
 
+**Live Demo:** https://winteraid-intelligence.amplify.app/
+
 > **Blanket Run** — Helping volunteer groups turn donated blankets and jackets into verified, conflict-free shelter deliveries using **AWS Amplify Auth (Amazon Cognito)**, **AWS Lambda**, **API Gateway**, and **Amazon DynamoDB**.
 
 WinterAid Intelligence coordinates winter relief operations across collection centers and partner shelters while solving the two hardest operational problems:
